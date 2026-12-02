@@ -49,6 +49,9 @@ LABEL_SECTIONS = {
 TARGET_WORDS = 170
 MAX_WORDS = 240
 MIN_WORDS = 40
+# Short safety sections carry the most important text, and "None" is itself informative: it tells Safety the
+# label lists no contraindication. MIN_WORDS dropped 28 of 40 contraindication sections (finding F4).
+SAFETY_SECTIONS = {"boxed_warning", "contraindications", "drug_interactions"}
 
 
 def cancer_tag(name: str) -> str:
@@ -66,7 +69,7 @@ def clean(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def split_words(text: str) -> list[str]:
+def split_words(text: str, min_words: int = MIN_WORDS) -> list[str]:
     """Split on sentence boundaries into units of about TARGET_WORDS words."""
     sentences = re.split(r"(?<=[.;:])\s+(?=[A-Z0-9\[(])", text)
     units: list[str] = []
@@ -84,7 +87,7 @@ def split_words(text: str) -> list[str]:
         count += len(words)
     if current:
         units.append(" ".join(current))
-    return [unit for unit in units if len(unit.split()) >= MIN_WORDS]
+    return [unit for unit in units if len(unit.split()) >= min_words]
 
 
 def atom(source_id: str, title: str, anchor: str, version: str, year: int | None, source_type: str, cancer: str, licence: str, text: str) -> dict:
@@ -147,7 +150,7 @@ def from_xml(path: Path, title: str, licence: str, cancer: str, source_type: str
     return atoms
 
 
-def from_label(path: Path, licence: str) -> list[dict]:
+def from_label(path: Path, licence: str, keep_safety: bool = True) -> list[dict]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     labels = payload.get("labels") or []
     main = next((l for l in labels if l.get("is_main_brand_label")), None)
@@ -161,7 +164,8 @@ def from_label(path: Path, licence: str) -> list[dict]:
     atoms: list[dict] = []
     for key, name in LABEL_SECTIONS.items():
         for block in main["label"].get(key) or []:
-            for text in split_words(clean(block)):
+            min_words = 1 if (keep_safety and key in SAFETY_SECTIONS) else MIN_WORDS
+            for text in split_words(clean(block), min_words):
                 atoms.append(atom(f"label_{path.stem}", f"FDA label: {drug}", f"section: {name}", version, year, "drug_label", "pan", licence, text))
     return atoms
 
@@ -170,7 +174,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", default="BAAI/bge-m3")
     parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--out", default=str(OUT), help="Output directory. data/kb/ holds the frozen baseline KB.")
+    parser.add_argument("--legacy-min-words", action="store_true", help="Reproduce the original KB (drops short safety sections).")
+    parser.add_argument("--reuse-embeddings", help="KB directory whose embeddings are reused for atoms with the same ID.")
     args = parser.parse_args()
+    out = Path(args.out)
 
     lock = json.loads(LOCK.read_text(encoding="utf-8"))
     licences = {Path(key).stem: value.get("licence", "") for key, value in lock.items()}
@@ -196,7 +204,7 @@ def main() -> int:
         counts[path.stem] = len(found)
         atoms += found
     for path in sorted((RAW / "drug_labels").glob("*.json")):
-        found = from_label(path, licences.get(path.stem, ""))
+        found = from_label(path, licences.get(path.stem, ""), keep_safety=not args.legacy_min_words)
         counts[f"label_{path.stem}"] = len(found)
         atoms += found
 
@@ -206,10 +214,25 @@ def main() -> int:
     if empty:
         print(f"WARNING: no atoms from {empty}")
 
-    OUT.mkdir(parents=True, exist_ok=True)
-    vectors = Embedder(args.model).encode([item["text"] for item in atoms], batch_size=args.batch_size)
-    np.save(OUT / "embeddings.npy", vectors.astype(np.float32))
-    with (OUT / "atoms.jsonl").open("w", encoding="utf-8") as handle:
+    out.mkdir(parents=True, exist_ok=True)
+    known: dict[str, np.ndarray] = {}
+    if args.reuse_embeddings:
+        old = Path(args.reuse_embeddings)
+        old_ids = [json.loads(line)["evidence_id"] for line in (old / "atoms.jsonl").open(encoding="utf-8")]
+        old_vectors = np.load(old / "embeddings.npy")
+        known = dict(zip(old_ids, old_vectors))
+    fresh = [index for index, item in enumerate(atoms) if item["evidence_id"] not in known]
+    encoded = Embedder(args.model).encode([atoms[i]["text"] for i in fresh], batch_size=args.batch_size) if fresh else None
+    dim = next(iter(known.values())).shape[0] if known else encoded.shape[1]
+    vectors = np.zeros((len(atoms), dim), dtype=np.float32)
+    for index, item in enumerate(atoms):
+        if item["evidence_id"] in known:
+            vectors[index] = known[item["evidence_id"]]
+    for row, index in enumerate(fresh):
+        vectors[index] = encoded[row]
+    print(f"embedded {len(fresh)} new atoms, reused {len(atoms) - len(fresh)}")
+    np.save(out / "embeddings.npy", vectors.astype(np.float32))
+    with (out / "atoms.jsonl").open("w", encoding="utf-8") as handle:
         for item in atoms:
             handle.write(json.dumps(item, ensure_ascii=False) + "\n")
     tags: dict[str, int] = {}
@@ -220,14 +243,17 @@ def main() -> int:
         "atoms": len(atoms),
         "by_cancer": tags,
         "with_evidence_grade": sum(1 for item in atoms if item["evidence_grade"]),
+        "safety_sections_exempt_from_min_words": not args.legacy_min_words,
+        "labels_with_contraindications": len({item["source_id"] for item in atoms if item["anchor"] == "section: Contraindications"}),
+        "atoms_sha256": hashlib.sha256("".join(sorted(item["sha256"] for item in atoms)).encode()).hexdigest(),
         "by_source": counts,
         "excluded": {
             "NCCN guidelines": "EULA forbids use with any AI model or tool",
             "recist_1_1.pdf, irecist_sciencedirect_abstract_page.pdf": "Elsevier copyright, text-mining licence only",
         },
     }
-    (OUT / "kb_manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
-    print(json.dumps({key: manifest[key] for key in ("atoms", "by_cancer", "with_evidence_grade")}, indent=1))
+    (out / "kb_manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    print(json.dumps({key: manifest[key] for key in ("atoms", "by_cancer", "with_evidence_grade", "labels_with_contraindications")}, indent=1))
     return 0
 
 

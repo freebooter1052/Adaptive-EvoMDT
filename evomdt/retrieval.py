@@ -42,6 +42,9 @@ class EvidenceSnippet:
     evidence_grade: str | None
     text: str
     score: float
+    # Raw dense cosine (finding F15). The hybrid score above is min-max normalized per query, so its top hit is
+    # always near 1.0 and cannot show that evidence is weak; sufficiency decisions use this value instead.
+    dense_cosine: float | None = None
 
     def citation(self) -> CitationProvenance:
         return CitationProvenance(
@@ -147,6 +150,24 @@ class KnowledgeBase:
         self.bm25 = BM25([tokenize(atom["text"]) for atom in self.atoms])
         self.cancers = np.array([atom["cancer"] for atom in self.atoms])
         self.by_id = {atom["evidence_id"]: atom for atom in self.atoms}
+        self.index_of = {atom["evidence_id"]: index for index, atom in enumerate(self.atoms)}
+        self.disabled = np.zeros(len(self.atoms), dtype=bool)
+        self.manifest_path = kb_dir / "kb_manifest.json"
+
+    def disable(self, *, source_types: set[str] | None = None, source_ids: set[str] | None = None) -> int:
+        """Hide a source class for one run (evidence-deletion experiment E4). Returns atoms hidden."""
+        mask = np.array([
+            (source_types is not None and atom["source_type"] in source_types) or (source_ids is not None and atom["source_id"] in source_ids)
+            for atom in self.atoms
+        ])
+        self.disabled |= mask
+        return int(mask.sum())
+
+    def vector(self, evidence_id: str) -> np.ndarray:
+        return self.embeddings[self.index_of[evidence_id]]
+
+    def encode(self, text: str) -> np.ndarray:
+        return self.embedder.encode([text])[0]
 
     def search(
         self,
@@ -158,7 +179,7 @@ class KnowledgeBase:
     ) -> list[EvidenceSnippet]:
         dense = self.embeddings @ self.embedder.encode([query])[0]
         sparse = self.bm25.scores(tokenize(query))
-        mask = np.ones(len(self.atoms), dtype=bool)
+        mask = ~self.disabled
         if cancer:
             mask &= np.isin(self.cancers, [cancer, "pan"])
         if source_types:
@@ -192,6 +213,7 @@ class KnowledgeBase:
                     evidence_grade=atom.get("evidence_grade"),
                     text=atom["text"],
                     score=round(float(combined[index]), 4),
+                    dense_cosine=round(float(dense[index]), 4),
                 )
             )
         return hits

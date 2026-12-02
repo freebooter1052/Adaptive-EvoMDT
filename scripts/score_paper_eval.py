@@ -1,6 +1,7 @@
 """Score the EvoMDT evaluation and write the paper's tables and figures to results/paper_reproduction/.
 
   judge    run the blinded LLM judges (cached, so safe to resume)
+  judge-arm  judge one Adaptive EvoMDT evaluation arm (artifacts/adaptive/runs/<arm>) against the case reports
   report   compute every metric and write tables, figures and summary.json
 
 Layer 3 of the paper is a physician rating that cannot be reproduced without physicians. This script
@@ -285,6 +286,60 @@ async def run_judges(args: argparse.Namespace) -> None:
     print(f"{len(tasks)} judge tasks (cached ones finish immediately)", flush=True)
     await asyncio.gather(*tasks)
     print("judging complete", flush=True)
+
+
+def arm_plan_text(result: dict) -> str | None:
+    """Plan text for an evaluation-arm output, formatted like the baseline's so the judge stays blind to the arm:
+    no status, intents or safety labels. HUMAN_REVIEW drafts are judged too (blueprint 6.2: score every draft);
+    DEFERRED runs have no plan and return None."""
+    kind = result.get("kind")
+    if kind == "adaptive":
+        if result.get("status") == "DEFERRED" or not result.get("plan"):
+            return None
+        items = "\n".join(f"- {a['text']}" for a in result["plan"])
+        parts = [result.get("final_answer") or "", f"Plan items:\n{items}"]
+        return "\n".join(part for part in parts if part)
+    if kind == "single" or "coordinator_decision" not in result:
+        return result.get("final_answer")
+    return plan_text(result)
+
+
+async def judge_arm(args: argparse.Namespace) -> None:
+    """First judge only, same prompt as Layer 2. Writes judge/<model>/<condition>/<case_id>.json."""
+    from openai import AsyncOpenAI
+
+    load_env_file(ROOT / ".env")
+    client = AsyncOpenAI(api_key=os.environ["NIM_API_KEY"], base_url=os.environ["NIM_BASE_URL"], timeout=300, max_retries=2)
+    folder = Path(args.arm_dir)
+    condition = args.condition or re.sub(r"[^a-z0-9]+", "_", folder.name.lower()).strip("_")
+    model = args.models[0]
+    tag = re.sub(r"[^a-z0-9]+", "_", model.lower())
+    cases = {c["case_id"]: c for cancer in CANCERS for name in (f"real_{cancer}", f"dev_real_{cancer}") for c in read_cases(name)}
+    gate = asyncio.Semaphore(args.concurrency)
+    stats = {"ok": 0, "failed": 0}
+    tasks, no_plan, skipped = [], [], []
+    for path in sorted(folder.glob("*.json")):
+        result = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(result, dict) or "kind" not in result or result.get("mutant"):
+            continue  # failures.json, rules variants and synthetic mutants are not judged against case reports.
+        case = cases.get(result.get("case_id", path.stem))
+        if case is None or not case.get("metadata", {}).get("reference_plan"):
+            skipped.append(path.stem)
+            continue
+        candidate = arm_plan_text(result)
+        if candidate is None:
+            no_plan.append(case["case_id"])
+            continue
+        meta = case["metadata"]
+        items = "\n".join(f"{i}. {item['action']}" for i, item in enumerate(meta["reference_plan"], 1))
+        prompt = JUDGE_PROMPT.format(dossier=dossier_for_prompt(case), reference=meta["reference_plan_text"], items=items, candidate=candidate)
+        tasks.append(call_judge(client, model, prompt, JUDGE_DIR / tag / condition / f"{case['case_id']}.json", gate, validate_score, stats))
+    out = JUDGE_DIR / tag / condition
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "_unjudged.json").write_text(json.dumps({"deferred_no_plan": no_plan, "no_reference_plan": skipped}, indent=1), encoding="utf-8")
+    print(f"{condition}: {len(tasks)} judge tasks (cached ones finish immediately); {len(no_plan)} DEFERRED without a plan", flush=True)
+    await asyncio.gather(*tasks)
+    print(f"judging complete: {stats}", flush=True)
 
 
 # ------------------------------------------------------------------------------ metrics
@@ -1092,7 +1147,9 @@ def report(args: argparse.Namespace) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=["judge", "report"])
+    parser.add_argument("step", choices=["judge", "judge-arm", "report"])
+    parser.add_argument("--arm-dir", help="judge-arm: an output folder of scripts/run_adaptive_eval.py.")
+    parser.add_argument("--condition", help="judge-arm: judge folder name (default: the arm folder name, e.g. adaptive_l).")
     parser.add_argument("--models", nargs="+", default=["minimaxai/minimax-m3.1-flash", "mistralai/mistral-large-4-1t-a52b"], help="The first judge scores every arm, and the others a sample.")
     parser.add_argument("--simple-per-cancer", type=int, default=10)
     parser.add_argument("--random-per-cancer", type=int, default=25)
@@ -1109,6 +1166,10 @@ def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if args.step == "judge":
         asyncio.run(run_judges(args))
+    elif args.step == "judge-arm":
+        if not args.arm_dir:
+            parser.error("judge-arm needs --arm-dir")
+        asyncio.run(judge_arm(args))
     else:
         report(args)
     return 0

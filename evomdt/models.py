@@ -12,7 +12,30 @@ Severity = Literal["absolute", "major", "moderate", "minor", "info"]
 Stance = Literal["recommend", "consider", "avoid", "monitor"]
 SourceType = Literal["guideline", "literature", "drug_label", "dossier", "other"]
 ConflictType = Literal["semantic", "risk", "implementation"]
+# Structured action intents (blueprint A8, extended to the nine in the project brief). Only "give" and
+# "conditional" administer something, so only they can ever be blocked; the rest are protective.
+ActionIntent = Literal[
+    "give", "conditional", "avoid", "hold", "verify_first", "monitor", "test", "prophylaxis", "mitigate"
+]
+AttemptStatus = Literal["ok", "truncated", "parse_error", "rate_limited", "timeout", "error"]
 SPECIALIST_ROLES: tuple[SpecialistRoleName, ...] = ("diagnostic", "treatment", "safety", "monitoring")
+
+
+class AttemptRecord(BaseModel):
+    """One request to a provider (finding F10). Tokens are None only when the provider returned no usage."""
+
+    attempt: int
+    model_name: str
+    status: AttemptStatus
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    total_tokens: int | None = None
+    queue_seconds: float = 0.0  # Waiting for a request slot (pacer) before the request was sent.
+    service_seconds: float = 0.0  # From sending the request to receiving the reply or the error.
+    finish_reason: str | None = None
+    max_tokens: int | None = None
+    error: str | None = None
+    cache_hit: bool = False
 
 
 class PatientContext(BaseModel):
@@ -82,6 +105,10 @@ class ActionRecommendation(BaseModel):
     rationale: str
     priority: int = Field(default=3, ge=1, le=5)
     citations: list[CitationProvenance] = Field(default_factory=list)
+    # Structured fields (adaptive path). None on baseline runs and old artifacts.
+    intent: ActionIntent | None = None
+    concepts: list[str] = Field(default_factory=list)
+    condition: str | None = None
 
 
 class RiskAlert(BaseModel):
@@ -89,6 +116,16 @@ class RiskAlert(BaseModel):
     concern: str
     mitigation: str
     related_actions: list[str] = Field(default_factory=list)
+
+
+class SafetyBlockProposal(BaseModel):
+    """A plan-aware Safety agent's request to block concepts from being given. Code decides what it removes."""
+
+    concepts: list[str] = Field(default_factory=list)
+    severity: Literal["absolute", "major"] = "major"
+    reason: str = ""
+    action_ids: list[str] = Field(default_factory=list)
+    citations: list[CitationProvenance] = Field(default_factory=list)
 
 
 class AgentOutput(BaseModel):
@@ -100,6 +137,9 @@ class AgentOutput(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     supporting_facts: list[SupportingFact] = Field(default_factory=list)
     answer_candidate: str = ""
+    # Plan-aware Safety review only (adaptive path).
+    safety_blocks: list[SafetyBlockProposal] = Field(default_factory=list)
+    required_actions: list[ActionRecommendation] = Field(default_factory=list)
 
 
 class PlanItem(BaseModel):
@@ -109,6 +149,9 @@ class PlanItem(BaseModel):
     priority: int
     score: float
     citations: list[CitationProvenance] = Field(default_factory=list)
+    intent: ActionIntent | None = None
+    concepts: list[str] = Field(default_factory=list)
+    condition: str | None = None
 
 
 class ConflictRecord(BaseModel):
@@ -154,6 +197,8 @@ class CoordinatorDecision(BaseModel):
     audit_trace: list[str] = Field(default_factory=list)
     response_text: str
     final_confidence: float = Field(ge=0.0, le=1.0)
+    # True when the deterministic fallback wrote this decision (finding F14). Never releasable in adaptive mode.
+    fallback_used: bool = False
 
 
 class EvaluationResult(BaseModel):
@@ -186,6 +231,9 @@ class AgentExecutionTrace(BaseModel):
     parsed_output: AgentOutput | CoordinatorOutput
     retrieved_evidence_ids: list[str] = Field(default_factory=list)
     dropped_citations: int = 0
+    # Every provider attempt for this call, failures included (findings F10, F12). Empty on old artifacts.
+    attempts: list[AttemptRecord] = Field(default_factory=list)
+    wall_seconds: float | None = None
 
 
 class CaseRunResult(BaseModel):

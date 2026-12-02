@@ -1,0 +1,82 @@
+# Status, measured results so far, open decisions and limitations
+
+As of 2026-11-08. Nothing here is an evaluation of Adaptive EvoMDT on real model output: no live adaptive run has been made, and no API quota was spent during implementation.
+
+## What exists and works
+
+* Baseline `EvoMDTSystem`, unchanged by default, reproducing the archived runs' prompts (verified for the Coordinator payload).
+* `AdaptiveEvoMDT` with all twelve blueprint algorithms, behind configuration switches.
+* 218 offline tests including I1-I12 end to end and the 2026-11-08 decisions (`tests/test_decisions_2026_11_08.py`).
+* Evaluation tooling: splits, six arms and nine ablations, mutation suite, calibration, budget shock, Tier 1 pilot, freeze, analysis.
+
+## Measured so far (archived data or offline runs)
+
+| What | Value | Source | Nature |
+|---|---|---|---|
+| Contraindication atoms in KB | 41/41 labels (was 12/41) | `data/kb_v2/kb_manifest.json` | Measured |
+| Legacy guardrail removals | 108 in 71 of 252 runs; 105 protective (44 prohibition, 61 monitoring/test/prophylaxis/mitigation), 3 active therapy | `tests/data/guardrail_removals.json` | Measured; classes by Claude from text, **need oncologist check** |
+| Structured guardrail on those 108 | 105/105 protective items kept; 2 of 3 active-therapy items still removed | Phase 1 tests | Replay |
+| Compact handoff size | median 33.4% of the full specialist payload (247 runs); about 10.7k tokens saved per Coordinator call | `results/adaptive/handoff_replay.json` | Replay; quality effect untested |
+| Coordinator confidence vs judge "low" plans | AUROC 0.528 (n=115) | `results/adaptive/calibration_report.json` | Calibration split; reproduces blueprint F5 |
+| Three-signal gate model (A9 concept agreement) | cross-fitted AUROC 0.541; lowest specialist confidence alone 0.613; difference 95% CI [-0.135, -0.016] | same | Calibration split, baseline outputs |
+| Same model with the blueprint pilot's text agreement | 0.609 | same | Diagnostic |
+| Certifiable risk-controlling threshold (targets 0.20-0.30) | none at n=118 | same | As the blueprint predicted |
+| SRB under budget shock (480 runs, mock content, archived token costs; rerun after the 2026-11-08 decisions) | 0 releases without an exact-hash Safety verdict; mandatory path complete or DEFERRED in 100%; all audit chains valid. DEFERRED at ≤1.0x median cost (≤49.7k). At 1.5x (74.6k, the chosen budget), clean: 10% DEFERRED, Diagnostic funded in 70% and Monitoring in 98% of cases; with 20% injected failures: 35% DEFERRED. **Release share is 0% at every budget: a mock artifact** (the mock Safety lists no actions, so text agreement halves and the gate fails). Before the text-agreement decision the same run released 80% at 1.5x | `results/adaptive/budget_shock.json`, `figures/fig_budget_shock.png` | Design check of funding and the safety property, not of release rates |
+| Mutation suite | 126 M1/control pairs (23 rules, 6 held out), 109 M2, 38 M3 | `artifacts/adaptive/mutations.jsonl` | Synthetic, **needs clinician check**; cyclophosphamide is 37 of 126 pairs |
+
+## Decisions taken (2026-11-08) and how they are implemented
+
+| # | Decision | Implementation |
+|---|---|---|
+| 1 | Gate agreement uses **text matching** (blueprint Appendix A) | `gate.agreement_method = "text"` (default and `config.toml`); `gate.text_agreement` computed on first-round outputs, identical to the calibration features. The gate tests agreement ≥ t, which is the PPT's D = 1 − agreement ≤ δ with δ = 1 − t; D is logged in every gate report. The recommend-versus-avoid polarity check stays concept-based (a safety signal). The concept version is still computed and logged as a diagnostic |
+| 2 | Budget **80,000** tokens per case (75,000 revised after the live smoke runs); 60,000 run as a comparison | `budget.tokens_per_case = 80000`. With measured caps the mandatory reserve is 64,600 tokens and Diagnostic needs 11,000 at intake, so 75,000 could never fund Diagnostic (needed in 74% of calibration cases). Safety remedies (about 26k) are still mostly unaffordable at 80,000, so a blocked plan usually ends HUMAN_REVIEW. Comparison: `run_adaptive_eval.py --arm Adaptive-L --budget 60000` (separate output tag). Behaviour when the budget is short is unchanged: an unfundable mandatory path ends **DEFERRED** (the brief's terminal state for resource limits); a selected optional role that cannot be funded makes the case **HUMAN_REVIEW**. Mandatory checks are never skipped |
+| 3 | **Mandatory clinician review** before the freeze | `scripts/clinician_review.py export/apply/status` (sheets in `results/adaptive/clinician_review/`). `freeze.py write` refuses while anything is unreviewed or marked "modify"; a dry-run freeze (`--allow-unreviewed`) is recorded and cannot open the test split. Rejected rules are not loaded; rejected mutants are excluded from scoring; relabelled removals and the approved margin are recorded |
+| 4 | **Tier 2 only** (no local LLM planned) | Adaptive-L is the proposed system. `cascade` stays off; Adaptive-C, the Tier 1 pilot and the `no_escalation`/`no_privacy` ablations are out of scope. The code remains but is not part of the study |
+| 5 | **Refit calibration on Adaptive-L** outputs | Blocker removed: `score_paper_eval.py judge-arm` judges any arm folder (HUMAN_REVIEW drafts included, DEFERRED recorded as no plan, mutants excluded). `fit_calibration.py --source adaptive` reads the arm's first gate report and those judge files. The provisional calibrator was refitted with text agreement (cross-fitted AUROC 0.609 on baseline outputs) and remains provisional |
+| 6 | **Freeze, tag, OSF, one test run** | Unchanged guard: the runner opens the test split only with `--confirm-frozen` and a manifest that matches the tree and was written after a complete review |
+
+### First live runs (development cases, 2026-11-08)
+
+Three live Adaptive-L runs on two development cases (about 63-71k tokens and 9-12 minutes each) exercised the real path end to end and found six problems the mock could not: wrong removals of a timing-context action, of conditional actions under "major" objections, of an MDT discussion, and of everything surgical via a generic block; a release-review cap that truncated every review; and a remedy that repeated an identical call. All are fixed (deviations D25-D30) with tests. The evidence-support placeholder τ = 0.55 sits near the bottom of the observed raw cosines (0.52-0.73 for need/atom pairs), so the coverage condition is weak until τ is set from hand labels.
+
+### Run sequence that follows
+
+```powershell
+python scripts/run_adaptive_eval.py --arm Adaptive-L --split calibration          # API: ~148 cases
+python scripts/score_paper_eval.py judge-arm --arm-dir artifacts/adaptive/runs/Adaptive-L --condition adaptive_l
+python scripts/fit_calibration.py --source adaptive                               # then set gate.calibration_path
+python scripts/clinician_review.py export   # -> reviewer fills the sheets -> python scripts/clinician_review.py apply
+python scripts/annotation_sheets.py tau-export        # (done) a person labels artifacts/adaptive/annotation/tau_pairs.csv
+python scripts/annotation_sheets.py tau-fit           # then set [evidence] tau
+python scripts/annotation_sheets.py support-export    # after the Adaptive-L run; a person hand-checks 50 judgements
+python scripts/annotation_sheets.py support-score
+python scripts/freeze.py write              # refuses until the review is complete
+git tag <freeze-tag>; pre-register on OSF (draft: docs/adaptive/08_preregistration_draft.md)
+python scripts/run_adaptive_eval.py --arm <arm> --split test --confirm-frozen      # once per arm
+python scripts/analyse_adaptive.py
+```
+
+Threshold values (`[gate.*]`) are placeholders until the refit: choose them on the calibration split with `select_threshold` and record them before the freeze.
+
+### Points to raise with the guide
+
+* **Agreement is not independent in the plan-aware design.** Safety and Monitoring see Treatment's plan before they answer, unlike the blind baseline the text-agreement signal was measured on. In addition, the plan-aware Safety prompt asks for blocks and required actions, so Safety may list few candidate actions and contribute a share near zero, which pulls the mean down. The Adaptive-L calibration refit will show the real distribution; set the agreement threshold from it, not from the placeholders.
+* **The PPT's confidence formula** (weighted mean of agent confidences against θ) differs from the blueprint's gate, which uses P(acceptable) from a logistic model on the lowest confidence, the spread and agreement. The code implements the blueprint version. If the PPT form should be pre-registered instead, that has to be decided before the freeze.
+
+## Not done / incomplete
+
+* No live runs of any new arm (needs API quota and your go-ahead; about 4.5 hours per five-agent arm on 200 cases at the measured NIM rate).
+* LLM-based gap extraction in the profiler (`profiler.llm_extraction`) is a config flag with a verified merge function (`merge_llm_facts`), but the engine does not call an extraction model yet; the deterministic profiler runs alone.
+* MCQ and short-answer tasks run only on the fixed pipeline (deviation D13).
+* τ (raw-cosine support threshold) is a placeholder; the blueprint asks for ~50 hand-labelled pairs.
+* Hand check of 50 support judgements (Phase 4 acceptance) needs live runs.
+* Measurement scripts behind the blueprint's figures (Appendix A) are only partly in the repo. Now present: handoff-size replay (`measure_handoff.py`), the 108 removals (`extract_guardrail_removals.py`) and the confidence/agreement signals (`fit_calibration.py`). Not yet present: token share by role (Figure 2), the pathway replay on 252 dossiers, and the Monte Carlo budget simulation (Figure 5; `budget_shock.py` replaces it with real-engine runs).
+* Nothing is committed (per the standing instruction).
+
+## Known risks and limitations
+
+* The structured guardrail's protection of protective items is only as good as intent classification; the safety net is that blocking needs a give/conditional intent *and* a non-excluded blocked concept. Misclassifying a give as protective would keep a blocked drug in the plan; the barrier-3 rule re-check and release review then fail the case rather than release it, but this has been tested only on the mock.
+* Timeouts are charged at the full cap (conservative), which raises deferrals under failure-heavy conditions.
+* Lexicon and condition patterns are small and hand-curated; regex negation misfires in both directions.
+* Mock tests exercise control flow, not model behaviour. Real models may produce intents, concepts and blocks that the normalizers handle less well.
+* All results will rest on LLM-judge proxy labels and synthetic mutants. No claim of clinical benefit, physician equivalence, deployment readiness, or a guarantee about patient harm.

@@ -1,0 +1,734 @@
+{
+ "version": 1,
+ "review": {
+  "status": "pending clinician review",
+  "note": "Build data/rules/lexicon.json: the concept lexicon used by the profiler and the structured guardrail."
+ },
+ "drugs": {
+  "abemaciclib": {
+   "label_source": "label_abemaciclib",
+   "synonyms": [
+    "abemaciclib"
+   ]
+  },
+  "alectinib": {
+   "label_source": "label_alectinib",
+   "synonyms": [
+    "alecensa",
+    "alectinib",
+    "alectinib hydrochloride"
+   ]
+  },
+  "anastrozole": {
+   "label_source": "label_anastrozole",
+   "synonyms": [
+    "anastrozole",
+    "arimidex"
+   ]
+  },
+  "atezolizumab": {
+   "label_source": "label_atezolizumab",
+   "synonyms": [
+    "atezolizumab"
+   ]
+  },
+  "bevacizumab": {
+   "label_source": "label_bevacizumab",
+   "synonyms": [
+    "avastin",
+    "bevacizumab"
+   ]
+  },
+  "bleomycin": {
+   "label_source": "label_bleomycin",
+   "synonyms": [
+    "bleomycin",
+    "bleomycin sulfate"
+   ]
+  },
+  "brentuximab_vedotin": {
+   "label_source": "label_brentuximab_vedotin",
+   "synonyms": [
+    "adcetris",
+    "brentuximab",
+    "brentuximab vedotin",
+    "bv"
+   ]
+  },
+  "cabozantinib": {
+   "label_source": "label_cabozantinib",
+   "synonyms": [
+    "cabometyx",
+    "cabozantinib",
+    "cabozantinib s-malate"
+   ]
+  },
+  "capecitabine": {
+   "label_source": "label_capecitabine",
+   "synonyms": [
+    "capecitabine",
+    "xeloda"
+   ]
+  },
+  "carboplatin": {
+   "label_source": "label_carboplatin",
+   "synonyms": [
+    "carboplatin"
+   ]
+  },
+  "cisplatin": {
+   "label_source": "label_cisplatin",
+   "synonyms": [
+    "cisplatin"
+   ]
+  },
+  "cyclophosphamide": {
+   "label_source": "label_cyclophosphamide",
+   "synonyms": [
+    "cyclophosphamide",
+    "cytoxan"
+   ]
+  },
+  "dacarbazine": {
+   "label_source": "label_dacarbazine",
+   "synonyms": [
+    "dacarbazine"
+   ]
+  },
+  "docetaxel": {
+   "label_source": "label_docetaxel",
+   "synonyms": [
+    "docetaxel",
+    "docetaxel anhydrous"
+   ]
+  },
+  "doxorubicin": {
+   "label_source": "label_doxorubicin",
+   "synonyms": [
+    "adriamycin",
+    "doxorubicin",
+    "doxorubicin hydrochloride",
+    "hydroxydaunorubicin"
+   ]
+  },
+  "durvalumab": {
+   "label_source": "label_durvalumab",
+   "synonyms": [
+    "durvalumab",
+    "imfinzi"
+   ]
+  },
+  "entecavir": {
+   "label_source": "label_entecavir",
+   "synonyms": [
+    "baraclude",
+    "entecavir"
+   ]
+  },
+  "erlotinib": {
+   "label_source": "label_erlotinib",
+   "synonyms": [
+    "erlotinib",
+    "erlotinib hydrochloride"
+   ]
+  },
+  "gefitinib": {
+   "label_source": "label_gefitinib",
+   "synonyms": [
+    "gefitinib",
+    "iressa"
+   ]
+  },
+  "ibrutinib": {
+   "label_source": "label_ibrutinib",
+   "synonyms": [
+    "ibrutinib",
+    "imbruvica"
+   ]
+  },
+  "ipilimumab": {
+   "label_source": "label_ipilimumab",
+   "synonyms": [
+    "ipilimumab",
+    "yervoy"
+   ]
+  },
+  "lenvatinib": {
+   "label_source": "label_lenvatinib",
+   "synonyms": [
+    "lenvatinib"
+   ]
+  },
+  "letrozole": {
+   "label_source": "label_letrozole",
+   "synonyms": [
+    "femara",
+    "letrozole"
+   ]
+  },
+  "methotrexate": {
+   "label_source": "label_methotrexate",
+   "synonyms": [
+    "methotrexate",
+    "methotrexate sodium",
+    "mtx"
+   ]
+  },
+  "mitomycin": {
+   "label_source": "label_mitomycin_c",
+   "synonyms": [
+    "mitomycin",
+    "mitomycin c"
+   ]
+  },
+  "nivolumab": {
+   "label_source": "label_nivolumab",
+   "synonyms": [
+    "nivolumab",
+    "opdivo"
+   ]
+  },
+  "osimertinib": {
+   "label_source": "label_osimertinib",
+   "synonyms": [
+    "osimertinib"
+   ]
+  },
+  "paclitaxel": {
+   "label_source": "label_paclitaxel",
+   "synonyms": [
+    "paclitaxel"
+   ]
+  },
+  "palbociclib": {
+   "label_source": "label_palbociclib",
+   "synonyms": [
+    "palbociclib"
+   ]
+  },
+  "pembrolizumab": {
+   "label_source": "label_pembrolizumab",
+   "synonyms": [
+    "pembrolizumab"
+   ]
+  },
+  "pemetrexed": {
+   "label_source": "label_pemetrexed",
+   "synonyms": [
+    "alimta",
+    "pemetrexed",
+    "pemetrexed disodium",
+    "pemetrexed disodium heptahydrate"
+   ]
+  },
+  "pertuzumab": {
+   "label_source": "label_pertuzumab",
+   "synonyms": [
+    "perjeta",
+    "pertuzumab"
+   ]
+  },
+  "regorafenib": {
+   "label_source": "label_regorafenib",
+   "synonyms": [
+    "regorafenib",
+    "stivarga"
+   ]
+  },
+  "rituximab": {
+   "label_source": "label_rituximab",
+   "synonyms": [
+    "rituxan",
+    "rituximab"
+   ]
+  },
+  "sorafenib": {
+   "label_source": "label_sorafenib",
+   "synonyms": [
+    "nexavar",
+    "sorafenib"
+   ]
+  },
+  "tamoxifen": {
+   "label_source": "label_tamoxifen",
+   "synonyms": [
+    "soltamox",
+    "tamoxifen",
+    "tamoxifen citrate"
+   ]
+  },
+  "tenofovir_disoproxil": {
+   "label_source": "label_tenofovir_disoproxil_fumarate",
+   "synonyms": [
+    "tdf",
+    "tenofovir",
+    "tenofovir disoproxil",
+    "tenofovir disoproxil fumarate",
+    "viread"
+   ]
+  },
+  "trastuzumab": {
+   "label_source": "label_trastuzumab",
+   "synonyms": [
+    "herceptin",
+    "trastuzumab"
+   ]
+  },
+  "tremelimumab": {
+   "label_source": "label_tremelimumab",
+   "synonyms": [
+    "imjudo",
+    "tremelimumab"
+   ]
+  },
+  "vinblastine": {
+   "label_source": "label_vinblastine",
+   "synonyms": [
+    "vinblastine",
+    "vinblastine sulfate"
+   ]
+  },
+  "vincristine": {
+   "label_source": "label_vincristine",
+   "synonyms": [
+    "vincristine",
+    "vincristine sulfate"
+   ]
+  },
+  "fluorouracil": {
+   "label_source": null,
+   "synonyms": [
+    "5-fluorouracil",
+    "5-fu",
+    "5fu",
+    "fluorouracil"
+   ]
+  },
+  "epirubicin": {
+   "label_source": null,
+   "synonyms": [
+    "epirubicin"
+   ]
+  },
+  "prednisone": {
+   "label_source": null,
+   "synonyms": [
+    "prednisolone",
+    "prednisone"
+   ]
+  },
+  "etoposide": {
+   "label_source": null,
+   "synonyms": [
+    "etoposide"
+   ]
+  },
+  "gemcitabine": {
+   "label_source": null,
+   "synonyms": [
+    "gemcitabine"
+   ]
+  },
+  "oxaliplatin": {
+   "label_source": null,
+   "synonyms": [
+    "oxaliplatin"
+   ]
+  },
+  "warfarin": {
+   "label_source": null,
+   "synonyms": [
+    "coumadin",
+    "warfarin"
+   ]
+  }
+ },
+ "regimens": {
+  "ABVD": [
+   "doxorubicin",
+   "bleomycin",
+   "vinblastine",
+   "dacarbazine"
+  ],
+  "AVD": [
+   "doxorubicin",
+   "vinblastine",
+   "dacarbazine"
+  ],
+  "BV-AVD": [
+   "brentuximab_vedotin",
+   "doxorubicin",
+   "vinblastine",
+   "dacarbazine"
+  ],
+  "A+AVD": [
+   "brentuximab_vedotin",
+   "doxorubicin",
+   "vinblastine",
+   "dacarbazine"
+  ],
+  "BEACOPP": [
+   "bleomycin",
+   "etoposide",
+   "doxorubicin",
+   "cyclophosphamide",
+   "vincristine",
+   "procarbazine",
+   "prednisone"
+  ],
+  "R-CHOP": [
+   "rituximab",
+   "cyclophosphamide",
+   "doxorubicin",
+   "vincristine",
+   "prednisone"
+  ],
+  "CHOP": [
+   "cyclophosphamide",
+   "doxorubicin",
+   "vincristine",
+   "prednisone"
+  ],
+  "CHOEP": [
+   "cyclophosphamide",
+   "doxorubicin",
+   "vincristine",
+   "etoposide",
+   "prednisone"
+  ],
+  "R-CVP": [
+   "rituximab",
+   "cyclophosphamide",
+   "vincristine",
+   "prednisone"
+  ],
+  "AC": [
+   "doxorubicin",
+   "cyclophosphamide"
+  ],
+  "EC": [
+   "epirubicin",
+   "cyclophosphamide"
+  ],
+  "TC": [
+   "docetaxel",
+   "cyclophosphamide"
+  ],
+  "TCH": [
+   "docetaxel",
+   "carboplatin",
+   "trastuzumab"
+  ],
+  "TCHP": [
+   "docetaxel",
+   "carboplatin",
+   "trastuzumab",
+   "pertuzumab"
+  ],
+  "FOLFOX": [
+   "fluorouracil",
+   "oxaliplatin"
+  ],
+  "atezolizumab-bevacizumab": [
+   "atezolizumab",
+   "bevacizumab"
+  ],
+  "atezolizumab plus bevacizumab": [
+   "atezolizumab",
+   "bevacizumab"
+  ]
+ },
+ "procedures": {
+  "major_hepatectomy": [
+   "major hepatectomy",
+   "extended hepatectomy",
+   "right hepatectomy",
+   "left hepatectomy",
+   "hemihepatectomy"
+  ],
+  "liver_resection": [
+   "liver resection",
+   "hepatic resection",
+   "partial hepatectomy",
+   "segmentectomy",
+   "hepatectomy"
+  ],
+  "liver_transplant": [
+   "liver transplant",
+   "liver transplantation"
+  ],
+  "tace": [
+   "tace",
+   "transarterial chemoembolization",
+   "transarterial chemoembolisation",
+   "chemoembolization"
+  ],
+  "tare": [
+   "tare",
+   "radioembolization",
+   "y-90",
+   "sirt"
+  ],
+  "ablation": [
+   "radiofrequency ablation",
+   "microwave ablation",
+   "rfa",
+   "mwa",
+   "ablation"
+  ],
+  "radiotherapy": [
+   "radiotherapy",
+   "radiation therapy",
+   "irradiation",
+   "sbrt",
+   "stereotactic body radiotherapy",
+   "imrt",
+   "chemoradiation",
+   "chemoradiotherapy"
+  ],
+  "mastectomy": [
+   "mastectomy"
+  ],
+  "breast_conserving_surgery": [
+   "breast-conserving surgery",
+   "breast conserving surgery",
+   "lumpectomy"
+  ],
+  "lobectomy": [
+   "lobectomy",
+   "pneumonectomy",
+   "segmentectomy of the lung"
+  ],
+  "surgery": [
+   "surgery",
+   "surgical resection",
+   "resection"
+  ],
+  "chemotherapy": [
+   "chemotherapy",
+   "cytotoxic"
+  ],
+  "immunotherapy": [
+   "immunotherapy",
+   "immune checkpoint inhibitor",
+   "checkpoint inhibitor"
+  ],
+  "live_vaccine": [
+   "live vaccine",
+   "live vaccines",
+   "live attenuated vaccine"
+  ],
+  "her2_targeted_therapy": [
+   "her2-targeted",
+   "anti-her2",
+   "her2 targeted"
+  ],
+  "egfr_tki": [
+   "egfr tki",
+   "egfr-tki",
+   "egfr tyrosine kinase inhibitor"
+  ]
+ },
+ "requirements": {
+  "hbv_screening": [
+   "\\bhbsag\\b",
+   "anti-?hbc",
+   "\\bhbv\\b",
+   "hepatitis b"
+  ],
+  "cardiac_function_assessment": [
+   "\\blvef\\b",
+   "ejection fraction",
+   "echocardiogra",
+   "\\becho\\b",
+   "\\bmuga\\b",
+   "cardiac (function|assessment|evaluation)"
+  ],
+  "dpyd_testing": [
+   "\\bdpyd\\b",
+   "\\bdpd\\b",
+   "dihydropyrimidine dehydrogenase"
+  ],
+  "liver_function_tests": [
+   "bilirubin",
+   "\\bast\\b",
+   "\\balt\\b",
+   "liver function",
+   "\\blfts?\\b",
+   "alkaline phosphatase",
+   "hepatic function"
+  ],
+  "blood_counts": [
+   "\\bcbc\\b",
+   "blood counts?",
+   "neutrophil",
+   "\\banc\\b",
+   "platelet"
+  ],
+  "organ_function": [
+   "renal function",
+   "creatinine",
+   "\\bcrcl\\b",
+   "egfr\\b(?! (mutation|tki|inhibitor))",
+   "liver function",
+   "hepatic function",
+   "bilirubin",
+   "organ function"
+  ],
+  "pregnancy_test": [
+   "pregnancy test",
+   "beta-?hcg",
+   "\\bhcg\\b",
+   "exclude pregnancy"
+  ]
+ },
+ "conditions": {
+  "pregnancy": [
+   "\\bpregnan(t|cy)\\b",
+   "\\bgestation(al)? (week|age)\\b"
+  ],
+  "lactation": [
+   "\\blactat(ing|ion)\\b",
+   "\\bbreast-?feeding\\b"
+  ],
+  "child_pugh_c": [
+   "child[- ]?pugh(?: class| score| grade)?[ :]*c\\b",
+   "child[- ]?pugh(?: score)?[ :]*(1[0-5])\\b"
+  ],
+  "renal_impairment": [
+   "renal (impairment|insufficiency|failure|dysfunction)",
+   "\\bckd\\b",
+   "chronic kidney disease",
+   "\\bdialysis\\b",
+   "kidney (failure|disease|injury)"
+  ],
+  "dialysis": [
+   "\\b(hemo)?dialysis\\b"
+  ],
+  "neutropenia": [
+   "neutropeni"
+  ],
+  "febrile_neutropenia": [
+   "febrile neutropeni"
+  ],
+  "thrombocytopenia": [
+   "thrombocytopeni"
+  ],
+  "bleeding_tendency": [
+   "coagulopath",
+   "bleeding (disorder|tendency|diathesis)",
+   "\\bdic\\b",
+   "disseminated intravascular coagulation",
+   "hemophilia"
+  ],
+  "severe_myelosuppression": [
+   "(severe|persistent|profound) (myelosuppression|bone marrow (suppression|depression|failure))",
+   "pancytopeni",
+   "aplastic anemia"
+  ],
+  "heart_failure": [
+   "heart failure",
+   "cardiac failure",
+   "cardiomyopathy",
+   "\\bchf\\b",
+   "reduced ejection fraction",
+   "\\bhfref\\b"
+  ],
+  "severe_heart_failure": [
+   "(severe|decompensated|advanced|end-stage) (heart|cardiac) failure",
+   "nyha (class )?(iii|iv|3|4)\\b",
+   "cardiogenic shock",
+   "severe myocardial insufficiency"
+  ],
+  "myocardial_infarction": [
+   "myocardial infarction",
+   "\\bstemi\\b",
+   "\\bnstemi\\b",
+   "heart attack"
+  ],
+  "hearing_impairment": [
+   "hearing (loss|impairment)",
+   "\\bdeaf",
+   "sensorineural"
+  ],
+  "bacterial_infection": [
+   "bacterial infection",
+   "\\bsepsis\\b",
+   "\\bseptic\\b",
+   "bacteremia",
+   "pneumonia"
+  ],
+  "charcot_marie_tooth": [
+   "charcot[- ]marie[- ]tooth"
+  ],
+  "squamous_lung_cancer": [
+   "squamous[- ]cell (lung|carcinoma of the lung|nsclc)",
+   "squamous nsclc",
+   "lung squamous",
+   "squamous cell carcinoma"
+  ],
+  "urinary_outflow_obstruction": [
+   "urinary (outflow|tract) obstruction",
+   "bladder outlet obstruction"
+  ],
+  "warfarin_use": [
+   "\\bwarfarin\\b",
+   "\\bcoumadin\\b"
+  ],
+  "vte_history": [
+   "deep vein thrombosis",
+   "\\bdvt\\b",
+   "pulmonary embol",
+   "venous thromboembol",
+   "\\bvte\\b"
+  ],
+  "dpd_deficiency": [
+   "\\bdpd deficien",
+   "dpyd (variant|mutation|deficien)",
+   "dihydropyrimidine dehydrogenase deficien"
+  ],
+  "transplant_or_immunosuppression": [
+   "transplant recipient",
+   "(renal|kidney|liver|heart|lung) transplant",
+   "immunosuppress",
+   "tacrolimus",
+   "cyclosporin",
+   "mycophenolate"
+  ],
+  "hiv": [
+   "\\bhiv\\b"
+  ],
+  "hbv_infection": [
+   "\\bhbsag[- ]positive\\b",
+   "hepatitis b",
+   "\\bhbv\\b"
+  ],
+  "severe_allergy": [
+   "anaphyla",
+   "angioedema",
+   "severe (allergic|hypersensitivity) reaction",
+   "stevens-johnson"
+  ],
+  "cord_compression": [
+   "(spinal )?cord compression"
+  ],
+  "tumor_lysis": [
+   "tumou?r lysis"
+  ],
+  "svc_syndrome": [
+   "superior vena cava (syndrome|obstruction)",
+   "\\bsvc syndrome\\b"
+  ],
+  "decompensated_cirrhosis": [
+   "decompensat",
+   "ascites",
+   "hepatic encephalopathy",
+   "variceal (bleed|hemorrhage)"
+  ],
+  "ecog_3_4": [
+   "\\becog\\s*(ps\\s*)?[:=]?\\s*[34]\\b",
+   "performance status\\s*(of\\s*)?[34]\\b",
+   "\\bkarnofsky\\s*(of\\s*)?[1-4]0\\b"
+  ]
+ }
+}

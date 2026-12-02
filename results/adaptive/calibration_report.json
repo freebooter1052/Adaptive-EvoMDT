@@ -1,0 +1,96 @@
+{
+ "source": "archived",
+ "n": 118,
+ "low_share": 0.339,
+ "label": "LLM judge score > 5 (proxy label, not a physician assessment)",
+ "auroc_crossfitted_three_signal": 0.609,
+ "auroc_lowest_confidence_only": 0.613,
+ "auroc_coordinator_confidence_only": {
+  "auroc": 0.5275,
+  "n": 115
+ },
+ "auroc_agreement_only": 0.6288,
+ "agreement_method": "text",
+ "diagnostic_a9_concept_agreement": {
+  "auroc_concept_agreement_only": 0.4877,
+  "auroc_crossfitted_three_signal_concept_agreement": 0.541,
+  "note": "Diagnostic only. The gate uses text agreement (pre-registration decision of 2026-11-08)."
+ },
+ "auroc_difference_vs_lowest_confidence_95ci": [
+  -0.1057,
+  0.0962
+ ],
+ "ece_in_sample": 0.0767,
+ "coefficients": {
+  "lowest_confidence": -0.1481,
+  "confidence_spread": -0.4096,
+  "agreement": 0.3804
+ },
+ "threshold_selection": {
+  "0.3": {
+   "threshold": null,
+   "risk_target": 0.3,
+   "alpha": 0.05,
+   "path": [
+    {
+     "threshold": 0.95,
+     "released": 0,
+     "bad": 0,
+     "empirical_risk": null,
+     "upper": 1.0
+    },
+    {
+     "threshold": 0.9,
+     "released": 1,
+     "bad": 1,
+     "empirical_risk": 1.0,
+     "upper": 1.0
+    }
+   ]
+  },
+  "0.25": {
+   "threshold": null,
+   "risk_target": 0.25,
+   "alpha": 0.05,
+   "path": [
+    {
+     "threshold": 0.95,
+     "released": 0,
+     "bad": 0,
+     "empirical_risk": null,
+     "upper": 1.0
+    },
+    {
+     "threshold": 0.9,
+     "released": 1,
+     "bad": 1,
+     "empirical_risk": 1.0,
+     "upper": 1.0
+    }
+   ]
+  },
+  "0.2": {
+   "threshold": null,
+   "risk_target": 0.2,
+   "alpha": 0.05,
+   "path": [
+    {
+     "threshold": 0.95,
+     "released": 0,
+     "bad": 0,
+     "empirical_risk": null,
+     "upper": 1.0
+    },
+    {
+     "threshold": 0.9,
+     "released": 1,
+     "bad": 1,
+     "empirical_risk": 1.0,
+     "upper": 1.0
+    }
+   ]
+  }
+ },
+ "calibrator_path": "artifacts\\adaptive\\calibration.json",
+ "caveat": "Fitted on baseline (B3-L) outputs; refit on Adaptive-L calibration runs before the freeze."
+}

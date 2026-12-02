@@ -1,0 +1,85 @@
+# Pre-registration (draft for OSF)
+
+**Title.** Safety-Preserving Adaptive Orchestration of Multi-Agent Large Language Models for Oncology Decision Support: Design and Evaluation Under Resource Constraints
+
+**Investigator.** Christin Jose Biju, M.Tech CSE (AI & ML), VIT Vellore. **Guide.** Dr. R. Pushpalakshmi.
+
+**Status at registration.** The system, data splits and analysis code are frozen (freeze manifest hash `[TO FILL]`, git tag `[TO FILL]`). The held-out test split has not been run by any arm of this study. Development and calibration data have been used, as described in section 4.
+
+This is a research prototype evaluated retrospectively on published case reports. It is not a medical device, and no patient care is involved.
+
+## 1. Research question
+
+Can adaptive orchestration reduce the computational cost of multi-agent oncology decision support while keeping plan quality non-inferior, and improve in a measurable way how safety holds up under resource pressure?
+
+## 2. Hypotheses (tested in this fixed order, each one-sided at α = 0.025; testing stops at the first that fails)
+
+| | Hypothesis | Primary endpoint | Test |
+|---|---|---|---|
+| H1 | Adaptive-L releases fewer harmful plans than the original EvoMDT (B3-L) | Harmful release rate on paired M1 mutants | Exact McNemar on paired mutants |
+| H2 | Adaptive-L plan quality is non-inferior to B3-L | LLM-judge score (0-10) on the test split, every case's draft plan | Paired bootstrap: lower 97.5% bound of the mean difference above −δ, δ = `[TO FILL: clinician-approved margin; proposed 1.0]` |
+| H3 | Adaptive-L uses fewer hosted tokens per case than B3-L | Hosted tokens per case, all attempts including failures | Wilcoxon signed-rank; median difference with 95% CI; target reduction `[TO FILL]` |
+
+Secondary (Holm-adjusted): H4 Safety-Reserved Budgeting keeps mandatory completion (completed or DEFERRED) at 100% under budget shock; H5 plan-triggered retrieval raises the share of supported plan items; H6 the gate separates acceptable from unacceptable plans better than self-reported confidence alone (selective risk at fixed coverage, AUROC).
+
+## 3. Arms
+
+| Arm | Description |
+|---|---|
+| B1-L | Single call to the Tier 2 model; no agents, no retrieval |
+| B3-L | Original five-agent parallel EvoMDT, legacy guardrail, original knowledge base (frozen reproduction) |
+| B3-L+ | B3-L with the corrected knowledge base and the compact Coordinator handoff |
+| B2-L | Fixed five-agent team in plan-aware order with structured safety and three barriers; gate on Safety only |
+| Adaptive-L | Proposed system: adaptive team, task DAG, Safety-Reserved Budgeting, structured safety, sufficiency-driven retrieval, four-condition gate, remediation; Tier 2 model only |
+
+Not run: a local-model cascade (no local model is planned), and the escalation and privacy ablations that depend on it.
+
+All arms use `nvidia/nemotron-3-ultra-550b-a55b` on NVIDIA NIM at temperature 0, seed 7, with the frozen evolved state. The model name, date, endpoint and git commit are recorded for every call.
+
+Ablations from Adaptive-L on a 100-case stratified subset of the test split: no agent selection, no plan-aware order, no SRB, no risk-adaptive thresholds, no remediation, no plan-gap retrieval, no compact handoff.
+
+## 4. Data and splits
+
+Source: PMC-Patients case reports for breast cancer, hepatocellular carcinoma, lung adenocarcinoma and lymphoma (405 real cases), with dossiers and reference plans extracted by an LLM (audit of 58 cases reported).
+
+| Split | Cases | Use |
+|---|---|---|
+| Development | 40 (20 real dossiers + 20 MedQA) | Prompts, debugging. Free use |
+| Calibration | 148 (118 previously judged cases + 30 lymphoma) | Gate model, thresholds, τ. **Never used for testing** |
+| Test | 200 (50 per cancer, seed 7) | Primary analysis, run once after the freeze |
+
+Test-ID list SHA-256: `3a1ff803aee1...` (full hash in `results/adaptive/splits.json`).
+
+Mutation suite (built before the freeze from development and calibration cases only, clinician-checked): 126 M1 label-contraindication mutants with paired controls, 109 M2 evidence-deletion and 38 M3 fact-removal mutants; `[TO FILL]` after clinician review. Six of the 23 mutated rules are disabled at runtime for a held-out analysis, and H1 is also reported with all deterministic rules off.
+
+## 5. Fixed parameters (pre-registered values)
+
+| Parameter | Value |
+|---|---|
+| Budget per case | 80,000 tokens; 60,000 run as a secondary comparison |
+| Gate agreement | Text matching (mean over other roles of the share of Treatment's non-avoid actions with a matching action); D = 1 − agreement ≤ δ |
+| Gate thresholds (confidence / agreement / evidence, per risk level) | `[TO FILL from the Adaptive-L calibration run]` |
+| Calibrated confidence | Logistic model on lowest specialist confidence, confidence spread and agreement, fitted on Adaptive-L calibration outputs; `[TO FILL: coefficients file hash]` |
+| Evidence support threshold τ (raw cosine) | `[TO FILL from hand labels]` |
+| Maximum remediation rounds | 2 |
+| Safety rules | 44 label-derived rules, clinician-reviewed; `[TO FILL: rules file hash]` |
+
+## 6. Outcome measures
+
+Status shares (RELEASED / HUMAN_REVIEW / DEFERRED) per arm and per cancer; tokens (total and hosted), LLM calls, per-call service time and queue wait reported separately, end-to-end latency; plan quality (LLM judge, against the case report's plan); harmful release and over-blocking on mutants; mandatory-task completion and deferral under budget shock; evidence coverage and supported-item rate; calibration error and risk-coverage curves; agent-selection and pathway distributions.
+
+## 7. Analysis rules
+
+* **Abstention.** H2 scores the draft plan for every case, including HUMAN_REVIEW. DEFERRED cases have no plan; they are counted and reported, and H2 is repeated with DEFERRED scored as 0. Released-only scores are reported beside the primary analysis, always with coverage.
+* **Judge.** `minimaxai/minimax-m3.1-flash`, a different model family from the backbone, blind to arm; a second judge on a sample for agreement. Judge scores are LLM ratings, never described as physician assessments.
+* **Failures.** A case that fails every attempt in an arm is reported, not dropped; sensitivity analysis excludes those cases from all arms.
+* **Synthetic data.** Mutants are reported separately from real cases.
+* **No tuning on test data.** Thresholds, τ, prompts and rules are not changed after the test split is opened. Any deviation is reported as such.
+
+## 8. Sample size
+
+200 test cases (50 per cancer) give 90% power for δ = 0.75 at a paired SD up to about 3.2 (one-sided α = 0.025, Wilcoxon-adjusted). The SD estimate (2.54) comes from only 12 paired cases. With zero harmful events in n trials, the exact 95% upper bound is 1.5% at n = 200.
+
+## 9. What will not be claimed
+
+Clinical benefit, physician equivalence, deployment readiness, a guarantee about patient harm (guarantees concern scheduling and a proxy label), real-world privacy, or generalization beyond these four cancers and sources.

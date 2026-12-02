@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 
 from .contracts import normalize_answer, resolve_output_contract
@@ -102,9 +103,14 @@ def weighted_consensus(
         "tally": {key: round(value, 4) for key, value in tally.items()},
         "leader": leader,
         "share": round(share, 4),
-        # At least 3 votes are required, or one or two agents could reach the quorum alone.
-        "quorum_reached": share >= CONSENSUS_QUORUM and len(votes) >= 3,
+        # Minimum votes scale with the roles that ran (Section 5.4): 3 of 4, 2 of 3 or 2. With four specialists
+        # this is the original rule, so one or two agents can never reach the quorum alone.
+        "quorum_reached": share >= CONSENSUS_QUORUM and len(votes) >= quorum_min_votes(len(specialist_outputs)),
     }
+
+
+def quorum_min_votes(roles_ran: int) -> int:
+    return max(2, math.ceil(2 * roles_ran / 3)) if roles_ran >= 3 else 2
 
 
 def score_plan_items(
@@ -115,7 +121,9 @@ def score_plan_items(
 ) -> None:
     """Replace self-assigned scores with sum(w_i * C_i) over supporters, normalized by total weight."""
     effective = _role_weights_with_modifiers(case, role_weights)
-    total = sum(effective.values()) or 1.0
+    ran = {output.role for output in specialist_outputs}
+    # Normalize over roles that ran (Section 5.4); a skipped agent must not lower every score.
+    total = sum(weight for role, weight in effective.items() if role in ran) or 1.0
     for item in plan:
         support = 0.0
         for output in specialist_outputs:
@@ -184,10 +192,13 @@ def apply_safety_guardrail(
     specialist_outputs: list[AgentOutput],
     coordinator_output: CoordinatorOutput,
     role_weights: dict[SpecialistRoleName, float],
+    vetoes: dict[str, RiskAlert] | None = None,
 ) -> CoordinatorDecision:
+    """Legacy string guardrail. ``vetoes`` overrides the string veto set; the structured guardrail passes an empty
+    one after removing blocked actions itself. None keeps the baseline behaviour exactly."""
     outputs_by_role = {output.role: output for output in specialist_outputs}
-    safety_output = outputs_by_role["safety"]
-    vetoes = _safety_vetoes(safety_output)
+    safety_output = outputs_by_role["safety"]  # KeyError without Safety is deliberate: fail closed.
+    vetoes = _safety_vetoes(safety_output) if vetoes is None else vetoes
 
     final_plan: list[PlanItem] = []
     accepted_actions: list[str] = []
@@ -313,13 +324,15 @@ def apply_safety_guardrail(
     )
 
 
-def deterministic_coordinator(
+def fallback_coordinator_output(
     case: CaseDossier,
     specialist_outputs: list[AgentOutput],
     role_weights: dict[SpecialistRoleName, float],
-) -> CoordinatorDecision:
+) -> CoordinatorOutput:
+    """The deterministic synthesis used when the Coordinator LLM fails. Its result is never releasable in
+    adaptive mode (finding F14)."""
     outputs_by_role = {output.role: output for output in specialist_outputs}
-    safety_output = outputs_by_role["safety"]
+    outputs_by_role["safety"]  # Fail closed without Safety.
     effective_weights = _role_weights_with_modifiers(case, role_weights)
 
     plan_items: list[PlanItem] = []
@@ -366,4 +379,15 @@ def deterministic_coordinator(
         final_confidence=max((output.confidence for output in specialist_outputs), default=0.0),
         supporting_facts=[],
     )
-    return apply_safety_guardrail(case, specialist_outputs, fallback, role_weights)
+    return fallback
+
+
+def deterministic_coordinator(
+    case: CaseDossier,
+    specialist_outputs: list[AgentOutput],
+    role_weights: dict[SpecialistRoleName, float],
+) -> CoordinatorDecision:
+    fallback = fallback_coordinator_output(case, specialist_outputs, role_weights)
+    decision = apply_safety_guardrail(case, specialist_outputs, fallback, role_weights)
+    decision.fallback_used = True
+    return decision

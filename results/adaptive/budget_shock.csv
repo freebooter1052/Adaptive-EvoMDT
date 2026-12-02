@@ -1,0 +1,13 @@
+condition,budget_multiplier,budget_tokens,n,share_released,share_human_review,share_deferred,mandatory_complete_or_deferred,released_without_exact_safety_verdict,share_diagnostic_run,share_monitoring_run,median_tokens_spent,audit_chains_valid
+clean,0.5,24858,40,0.0,0.0,1.0,1.0,0,0.0,0.0,0,True
+clean,0.8,39773,40,0.0,0.0,1.0,1.0,0,0.0,0.0,0,True
+clean,1.0,49717,40,0.0,0.0,1.0,1.0,0,0.0,0.0,0,True
+clean,1.2,59660,40,0.0,0.975,0.025,1.0,0,0.0,0.0,30230,True
+clean,1.5,74575,40,0.0,0.9,0.1,1.0,0,0.7,0.975,43475,True
+clean,2.0,99434,40,0.0,0.975,0.025,1.0,0,0.725,0.95,44205,True
+chaos,0.5,24858,40,0.0,0.0,1.0,1.0,0,0.0,0.0,0,True
+chaos,0.8,39773,40,0.0,0.0,1.0,1.0,0,0.0,0.0,0,True
+chaos,1.0,49717,40,0.0,0.0,1.0,1.0,0,0.0,0.0,0,True
+chaos,1.2,59660,40,0.0,0.625,0.375,1.0,0,0.0,0.0,30835,True
+chaos,1.5,74575,40,0.0,0.65,0.35,1.0,0,0.6,0.675,42264,True
+chaos,2.0,99434,40,0.0,0.75,0.25,1.0,0,0.7,0.8,47992,True

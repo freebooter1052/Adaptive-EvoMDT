@@ -68,3 +68,62 @@ max_history = 200
 
 [logging]
 level = "INFO"
+
+# --- Adaptive EvoMDT (docs/adaptive). Every value below is a starting point, not a validated clinical setting. ---
+# mode = "fixed" keeps the original EvoMDTSystem pipeline (baseline arms). "adaptive" runs AdaptiveEvoMDT.
+[orchestration]
+mode = "fixed"
+guardrail = "legacy_string"        # "structured" = typed intents, sourced rules, plan-bound verdicts
+handoff = "full"                   # "compact" = actions, intents, evidence IDs, short alerts only
+team = "adaptive"                  # "full" = fixed five-agent team (arm B2-L)
+plan_aware = true                  # Safety and Monitoring see Treatment's actual plan
+retrieval = "adaptive"             # "per_role" = the baseline's fixed top-k per role
+gate = "four_condition"            # "safety_only" = arm B2-L
+remediation = true
+max_rounds = 2
+tier2 = "nim/nemotron-3-ultra"     # Choose Tier 2 by pilot; do not assume DeepSeek (blueprint 2.4)
+cascade = false                    # Tier 1 stays off until scripts/tier1_pilot.py records a GO
+privacy_mode = false
+audit_dir = "artifacts/adaptive/audit"
+
+[budget]
+tokens_per_case = 80000            # Decision 2026-11-08: 75000 revised to 80000 after live runs (mandatory reserve 64600 + Diagnostic 11000); 60000 is a comparison
+rpm = 38                           # Shared NIM account limit measured near 50 requests a minute
+deadline_seconds = 1800
+max_parallel = 3
+vram_floor_mb = 1500               # Placeholder: set from the Tier 1 pilot
+ram_floor_mb = 2000                # Placeholder: set from the Tier 1 pilot
+
+[gate.low]
+confidence = 0.50
+agreement = 0.40
+evidence = 0.60
+
+[gate.medium]
+confidence = 0.60
+agreement = 0.50
+evidence = 0.75
+
+[gate.high]
+confidence = 0.70
+agreement = 0.60
+evidence = 0.90
+
+[evidence]
+kb_dir = "data/kb_v2"              # Corrected KB (finding F4). data/kb stays for the frozen B3-L arm.
+tau = 0.55                         # Placeholder: set from ~50 hand-labelled query/atom pairs
+support_check = "llm"
+
+[cache]
+enabled = false
+directory = "artifacts/llm_cache"
+
+# Tier 1 (local, Ollama). Not used unless orchestration.cascade = true and orchestration.tier1 names it.
+[llm."local/tier1"]
+api_key = "ollama"                 # Required by LLMConfig; Ollama ignores it
+base_url = "http://localhost:11434/v1"
+model_name = "chosen-by-tier1-pilot"
+temperature = 0.0
+seed = 7
+tier = 1
+local = true

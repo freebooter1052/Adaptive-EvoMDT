@@ -9,7 +9,7 @@ from time import perf_counter
 from .artifacts import inspect_run as read_run_summary
 from .artifacts import save_case_run
 from .config import AppConfig
-from .consensus import apply_safety_guardrail, deterministic_coordinator, weighted_consensus
+from .consensus import apply_safety_guardrail, deterministic_coordinator, fallback_coordinator_output, weighted_consensus
 from .contracts import resolve_output_contract
 from .evaluation import aggregate_benchmark_results, evaluate_case
 from .evolution import apply_feedback, initial_state, load_state, save_state
@@ -90,6 +90,7 @@ class EvoMDTSystem:
         role_config = self.config.agents.roles[role]
         provider = self.provider_factory(role_config.llm)
         evidence = await self._retrieve(case, role, state)
+        call_started = perf_counter()
         messages = [
             ChatMessage(role="system", content=build_system_prompt(case, role, refinement_ids, with_evidence=evidence is not None)),
             ChatMessage(
@@ -116,6 +117,8 @@ class EvoMDTSystem:
                 parsed_output=parsed_output,
                 retrieved_evidence_ids=[item.evidence_id for item in evidence or []],
                 dropped_citations=dropped,
+                attempts=trace.attempts,
+                wall_seconds=round(perf_counter() - call_started, 4),
             ),
             evidence or [],
         )
@@ -130,17 +133,26 @@ class EvoMDTSystem:
     ) -> AgentExecutionTrace:
         role_config = self.config.agents.roles["coordinator"]
         provider = self.provider_factory(role_config.llm)
-        evidence_text = render_evidence(list(evidence.values()), max_chars=600) if evidence is not None else None
         consensus = weighted_consensus(case, outputs, role_weights) if resolve_output_contract(case) is not None else None
+        call_started = perf_counter()
+        if self.config.orchestration.handoff == "compact":
+            # Arm B3-L+: the fixed pipeline with the compact handoff (blueprint A11). Evidence is rendered only for
+            # atoms the specialists cited, each once, instead of every retrieved atom.
+            from .orchestration.fixed_adapter import compact_coordinator_prompt
+
+            user_content, cited = compact_coordinator_prompt(self.config, case, outputs, consensus)
+            evidence_text = render_evidence([evidence[i] for i in cited if i in evidence], max_chars=600) if evidence is not None else None
+            if evidence_text is not None:
+                user_content = f"{user_content}\n\nRetrieved evidence:\n{evidence_text or '(none cited)'}"
+        else:
+            evidence_text = render_evidence(list(evidence.values()), max_chars=600) if evidence is not None else None
+            user_content = build_coordinator_user_prompt(case, outputs, evidence_text=evidence_text, consensus=consensus)
         messages = [
             ChatMessage(
                 role="system",
                 content=build_coordinator_system_prompt(case, refinement_ids, with_evidence=evidence is not None),
             ),
-            ChatMessage(
-                role="user",
-                content=build_coordinator_user_prompt(case, outputs, evidence_text=evidence_text, consensus=consensus),
-            ),
+            ChatMessage(role="user", content=user_content),
         ]
         trace = await provider.generate_structured(
             messages,
@@ -158,7 +170,17 @@ class EvoMDTSystem:
             parsed_output=parsed_output,
             retrieved_evidence_ids=list(evidence or {}),
             dropped_citations=dropped,
+            attempts=trace.attempts,
+            wall_seconds=round(perf_counter() - call_started, 4),
         )
+
+    def _guardrail(self, case, outputs, coordinator_output, role_weights):
+        """Legacy string guardrail by default; the structured guardrail when configured (ablation switch)."""
+        if self.config.orchestration.guardrail == "structured":
+            from .orchestration.fixed_adapter import structured_guardrail_decision
+
+            return structured_guardrail_decision(self.config, case, outputs, coordinator_output, role_weights)
+        return apply_safety_guardrail(case, outputs, coordinator_output, role_weights)
 
     async def run_case(
         self,
@@ -198,15 +220,17 @@ class EvoMDTSystem:
                 state.role_weights,
             )
             traces.append(coordinator_trace)
-            coordinator_decision = apply_safety_guardrail(
-                case,
-                outputs,
-                CoordinatorOutput.model_validate(coordinator_trace.parsed_output),
-                state.role_weights,
+            coordinator_decision = self._guardrail(
+                case, outputs, CoordinatorOutput.model_validate(coordinator_trace.parsed_output), state.role_weights
             )
         except Exception:
             LOGGER.exception("Coordinator agent failed; falling back to deterministic synthesis.")
-            coordinator_decision = deterministic_coordinator(case, outputs, state.role_weights)
+            if self.config.orchestration.guardrail == "structured":
+                fallback = fallback_coordinator_output(case, outputs, state.role_weights)
+                coordinator_decision = self._guardrail(case, outputs, fallback, state.role_weights)
+                coordinator_decision.fallback_used = True
+            else:
+                coordinator_decision = deterministic_coordinator(case, outputs, state.role_weights)
         evaluation = evaluate_case(case, outputs, coordinator_decision, self.config)
         timestamp = utc_timestamp().replace(":", "").replace("-", "").replace("+00:00", "Z")
         run_id = f"{timestamp}_{case.case_id.replace(' ', '-').lower()}"

@@ -4,240 +4,215 @@
 
 Christin Jose Biju (26MAI0055) · M.Tech CSE (AI & ML), VIT Vellore · Guide: Dr. R. Pushpalakshmi
 
-> **Status: planning / early implementation.** This README describes the intended system. Sections marked TODO are not built or verified yet.
-> **Research prototype. Not a medical device. Not for clinical use.** Outputs are decision support for research evaluation only.
+> **Research prototype. Not a medical device. Not for clinical use.** Safety rules, red flags, thresholds and mutations are starting points that need review by a qualified oncologist. LLM-judge scores are model ratings, not physician assessments.
+
+**Status (2026-11-08):** the adaptive system and the full evaluation infrastructure are implemented and tested offline (218 tests, mock backend, no API calls). No live evaluation of Adaptive EvoMDT has been run yet, so there are no results about its quality, cost or safety on real model output. See [docs/adaptive/07_status_limitations_decisions.md](docs/adaptive/07_status_limitations_decisions.md).
+
+The technical specification is [docs/Adaptive_EvoMDT_Technical_Blueprint.pdf](docs/Adaptive_EvoMDT_Technical_Blueprint.pdf).
 
 ---
 
 ## What this is
 
-EvoMDT (Liu et al., *npj Digital Medicine* 9, 124, 2026) models a tumour board with five LLM agents: Diagnostic, Treatment, Safety, Monitoring and Coordinator. It runs the full team on every case, which wastes tokens and time on simple cases and gives no explicit guarantee of deeper review on hard ones.
+EvoMDT (Liu et al., *npj Digital Medicine* 9, 124, 2026) models a tumour board with five LLM agents (Diagnostic, Treatment, Safety, Monitoring, Coordinator) and runs all of them on every case, in parallel. This repository keeps that pipeline as the baseline (`EvoMDTSystem`) and adds `AdaptiveEvoMDT`, which for each case:
 
-Adaptive EvoMDT is an orchestration layer on top of an EvoMDT-style system. For each case it decides:
+1. profiles the dossier and scores complexity, risk and uncertainty (C/R/U), with red flags forcing the Full pathway;
+2. selects the smallest team that meets every clinical need (Treatment, Safety and Coordinator are mandatory on plan tasks);
+3. runs a task DAG in dependency order, so **Safety reviews Treatment's actual plan** instead of guessing it;
+4. funds the work with **Safety-Reserved Budgeting (SRB)**: tokens for every mandatory task are reserved at intake, optional tasks run only if the reserve stays intact, and an unfundable mandatory path ends **DEFERRED**, never silently skipped;
+5. checks safety at three barriers (pre-planning constraints, plan review, final release review) with structured action intents and sourced label rules, and binds every Safety verdict to the hash of the exact plan it reviewed;
+6. retrieves evidence by clinical need and again for each proposed therapy, keeping a provenance ledger;
+7. releases only when a conjunctive four-condition gate passes (calibrated confidence, action-level agreement, evidence coverage, Safety on this plan). Failures get a specific remedy, and when remedies run out the case goes to **HUMAN_REVIEW**.
 
-1. **Which agents run**, chosen from complexity, risk and uncertainty scores (Safety and Coordinator always run).
-2. **In what order**, using a task graph (DAG) with critical-path priority, so independent work runs in parallel.
-3. **On which model**, using an SLM-first cascade: a small local model (Tier 1) is the default, and a larger hosted DeepSeek model (Tier 2) is used only on escalation or for high-risk cases.
-4. **When to stop**, only when confidence, agent agreement, evidence coverage and the safety check all pass. Otherwise it re-consults, escalates the model, adds agents, or flags human review.
-
-**Design principle:** resource limits may delay a mandatory task but never cause a mandatory safety check to be skipped.
-
-**Research question:** can safety-constrained adaptive orchestration reduce computational cost and latency of multi-agent clinical decision support while keeping decision quality, safety and evidence coverage comparable?
+Every run ends with exactly one status: **RELEASED**, **HUMAN_REVIEW** or **DEFERRED**. Everything is written to a hash-chained audit log.
 
 ## Architecture
 
+```mermaid
+flowchart LR
+  IN[Case + budget<br/>tokens, RPM, deadline] --> P[1 Profiler<br/>facts with quotes,<br/>red flags, gaps, needs]
+  P --> S[2 C/R/U scorer<br/>risk only rises]
+  S --> T[3 Team + DAG<br/>minimum safe team]
+  T --> B{SRB admit?}
+  B -- no --> DEF[DEFERRED]
+  B -- yes --> R[retrieve by need] --> C1[barrier 1<br/>constraints] --> TX[Treatment]
+  R --> DX[Diagnostic<br/>optional]
+  DX -. soft .-> TX
+  TX --> SR[barrier 2<br/>plan-aware Safety]
+  TX --> MO[Monitoring<br/>optional]
+  TX --> SC[plan-gap retrieval<br/>+ support check]
+  SR --> G{4-condition gate}
+  MO -.-> G
+  SC -.-> G
+  G -- fail --> L[remediation ladder<br/>rerun Safety, replace action,<br/>retrieve, re-consult, escalate]
+  L --> G
+  G --> CO[Coordinator<br/>compact handoff]
+  CO --> B3[barrier 3<br/>release review on final hash]
+  B3 --> F{finalize}
+  F --> REL[RELEASED]
+  F --> HR[HUMAN_REVIEW]
+  AUD[(hash-chained audit log)]
 ```
-Case + budget (tokens, RPM, VRAM/RAM, deadline)
-  -> 1 Case profiler            (Tier 1 only; raw text never leaves the machine)
-  -> 2 Complexity/risk scorer   C, R, U + red-flag rules
-  -> 3 Agent selector + DAG     smallest safe agent set
-  -> 4 Resource-aware scheduler dispatch feasible tasks in parallel
-  -> 5 Specialist agents + RAG  Diagnostic, Treatment, Safety, Monitoring
-  -> 6 Confidence + safety gate PASS -> Coordinator -> recommendation + evidence trace
-                                FAIL -> escalate (retry, re-consult, model escalation, add agent, human review)
-  Audit log: every decision, tier, token count, timing and evidence ID
-```
 
-### Model tiers
+More detail: [docs/adaptive/architecture.md](docs/adaptive/architecture.md).
 
-| Tier | Model | Runs on | Used for |
-|---|---|---|---|
-| 1 | Small local model, 4-bit, up to ~8B parameters (chosen by pilot) | Ollama on the local GPU | Default for all agents; the only tier that sees raw case text |
-| 2 | DeepSeek V4.1 Flash, hosted on NVIDIA NIM (for now) | OpenAI-compatible API | Escalations, high-risk cases, optionally the Coordinator |
+## Install
 
-Which agent starts on which tier is set in `configs/tier_table.yaml`, filled from the pilot. The Safety agent always runs on Tier 2 for red-flag and high-risk cases.
-
-### Privacy-aware routing
-
-Raw case text goes to Tier 1 only. Tier 2 receives only the structured, de-identified profile plus retrieved guideline snippets. Every Tier 2 call is written to an egress log. The study uses public, de-identified data. Privacy routing is a design property and has not been shown to give real-world privacy guarantees.
-
-### Safety invariants (each has a unit test)
-
-- Safety and Coordinator run in every pathway.
-- Red-flag cases always take the full pathway.
-- Model choice never skips or downgrades Safety for high-risk cases.
-- An escalated answer must still pass all four gate conditions.
-- In privacy mode, zero raw-text bytes reach Tier 2.
-- Resource or budget limits delay mandatory tasks; they never drop them.
-
-## Data
-
-| Source | Use | Notes |
-|---|---|---|
-| HCC-TACE-Seg clinical spreadsheet (105 patients, TCIA, DOI 10.7937/TCIA.5FNA-0924, CC BY 4.0) | Real case dossiers | Imaging (28 GB) is not used. TODO: confirm the field list after download |
-| Synthetic vignettes (~60–100) | Covers the high-risk stratum | Always labelled `synthetic=true` and reported separately |
-| NCCN guidelines (HCC primary), RECIST 1.1, iRECIST | RAG knowledge base | Copyrighted: local research use only. Do not redistribute |
-
-`data/` and `.env` are git-ignored. Do not commit guideline PDFs, chunks or API keys.
-
-## Requirements
-
-- Python 3.11 or 3.12
-- Ollama (for Tier 1) and an NVIDIA GPU with 8 GB or more VRAM (developed on an RTX 4070 Laptop, 8 GB)
-- An NVIDIA NIM API key from build.nvidia.com (Tier 2). DeepSeek's own API works as a drop-in alternative
-- Node 20 or later (UI only, later phase)
-
-## Setup
+Python 3.12. From the repository root:
 
 ```powershell
-git clone <your-repo-url> adaptive_evomdt
-cd adaptive_evomdt
 python -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+pip install -e .            # runtime: openai, pydantic, tenacity, torch, numpy, scipy ...
+pip install "hypothesis>=6.100" pytest   # dev group in pyproject.toml
+pip install -r requirements-data.txt     # only for rebuilding data and the KB
 ```
 
-Pull the Tier 1 candidates (final choice comes from the pilot; model names are placeholders, confirm them in the Ollama library):
+Create `.env` (git-ignored, never commit it):
+
+```
+NIM_API_KEY=...        # NVIDIA NIM; the configured Tier 2 model is nvidia/nemotron-3-ultra-550b-a55b
+NIM_BASE_URL=https://integrate.api.nvidia.com/v1
+```
+
+The study uses the hosted Tier 2 model only (decision of 2026-11-08). The Tier 1 (local, Ollama) code path exists but is off and out of scope.
+
+## Data and knowledge base
+
+`data/` is git-ignored except `data/rules/` and `data/samples/`. `scripts/download_data.py` and `scripts/prepare_paper_data.py` rebuild the sources (see [data/MANIFEST.md](data/MANIFEST.md)).
+
+| KB | Build | Used by |
+|---|---|---|
+| `data/kb` | original builder | frozen baseline B3-L only |
+| `data/kb_v2` | `python scripts/build_kb.py --reuse-embeddings data/kb --out data/kb_v2` | every other arm. Safety sections (contraindications, boxed warnings, interactions) are exempt from the 40-word minimum: contraindication atoms for 41 of 41 labels instead of 12 |
+
+Sources are limited by licence: **NCCN guidelines are excluded** (their notice forbids use with any AI model or tool), and RECIST 1.1 is excluded (text-mining licence only). Open-access guidelines, PMC manuscripts and openFDA labels are used.
+
+Safety rules live in `data/rules/` and are rebuilt from label text:
 
 ```powershell
-ollama pull <qwen-7b-instruct-q4>
-ollama pull <llama-8b-instruct-q4>
-ollama pull <small-4b-instruct-q4>
+python scripts/build_safety_lexicon.py   # data/rules/lexicon.json (drugs from labels + curated regimens, procedures, conditions)
+python scripts/build_safety_rules.py     # data/rules/safety_rules.json: each rule quotes its label and gets the KB evidence ID
 ```
-
-Create `.env` (never commit it):
-
-```
-NIM_API_KEY=your-key-here
-NIM_BASE_URL=https://integrate.api.nvidia.com/v1   # TODO: verify against NVIDIA docs
-NIM_MODEL=<deepseek slug from your catalog>        # TODO: confirm exact slug
-OLLAMA_URL=http://localhost:11434
-# Optional fallback
-DEEPSEEK_API_KEY=
-```
-
-### Smoke test (TODO)
-
-```powershell
-python -m experiments.pilot_models --smoke
-```
-
-This should print tokens/s and VRAM for each local model, confirm the NIM slug, and measure your requests-per-minute limit with a burst test.
 
 ## Configuration
 
-| File | Purpose |
+One TOML file, `config.toml`. Every switch is also an ablation.
+
+| Section / key | Values | Default |
+|---|---|---|
+| `orchestration.mode` | `fixed` (EvoMDTSystem) / `adaptive` (AdaptiveEvoMDT) | `fixed` |
+| `orchestration.guardrail` | `legacy_string` / `structured` | `legacy_string` |
+| `orchestration.handoff` | `full` / `compact` | `full` |
+| `orchestration.team` | `adaptive` / `full` | `adaptive` |
+| `orchestration.plan_aware`, `remediation`, `max_rounds` | bool, bool, int | `true`, `true`, `2` |
+| `orchestration.retrieval` | `adaptive` / `per_role` | `adaptive` |
+| `orchestration.gate` | `four_condition` / `safety_only` | `four_condition` |
+| `orchestration.tier2`, `tier1`, `cascade`, `privacy_mode` | model keys, bools | NIM Nemotron, none, `false`, `false` |
+| `[budget]` | `tokens_per_case`, `rpm`, `deadline_seconds`, `max_parallel`, VRAM/RAM floors, per-role `max_tokens` and `prompt_est` | 80000, 38, 1800, 3 |
+| `[gate.low/medium/high]` | confidence, agreement, evidence thresholds (validated never to fall as risk rises) | blueprint placeholders |
+| `gate.agreement_method` | `text` (blueprint Appendix A, pre-registered) / `concept` (A9, diagnostic) | `text` |
+| `[evidence]` | `kb_dir`, `tau`, depth by risk, MMR λ, rounds, support check mode | `data/kb_v2`, 0.55 |
+| `[evolution]` | `frozen`, `update_rule` (`legacy`/`bidirectional`), `protected_roles` | legacy; Safety is always protected in adaptive mode |
+| `[cache]` | response cache for replay | off |
+
+## Running
+
+Original baseline, unchanged:
+
+```powershell
+python main.py run-case --input data/samples/cases/sample_hcc_case.json
+python scripts/run_paper_eval.py run --system evomdt --files real_breast_cancer   # paper reproduction runner
+```
+
+Adaptive EvoMDT on one case:
+
+```powershell
+python main.py run-case --mode adaptive --input data/samples/cases/sample_hcc_case.json
+```
+
+For a real adaptive run, also set `[orchestration] guardrail = "structured"` and `handoff = "compact"`; the evaluation runner sets these per arm.
+
+## Tests
+
+```powershell
+pytest -q
+```
+
+218 tests, offline, with no network or API calls (about 50 s). Read these first:
+
+| File | Covers |
 |---|---|
-| `configs/models.yaml` | Tier 1 and Tier 2 backends, base URLs, model names, temperature, seeds |
-| `configs/tier_table.yaml` | Starting tier per agent and risk level (from the pilot) |
-| `configs/thresholds.yaml` | Gate thresholds (θ, δ, ε), risk-adaptive values |
-| `configs/weights.yaml` | Complexity and risk feature weights, agent reliability weights |
-| `configs/budgets.yaml` | Token budget, requests-per-minute cap, deadline, `max_parallel`, VRAM/RAM floors |
+| `tests/test_invariants.py` | blueprint invariants I1-I12 end to end on the engine with the mock backend |
+| `tests/test_phase1_safety.py` | structured guardrail, the 108-item regression set from archived runs, rules, barriers |
+| `tests/test_phase2_scheduler.py` | SRB on 5,000 random traces plus property tests |
+| `tests/test_phase0_measurement.py` | attempt accounting, audit chain, config |
 
-## Usage (TODO: endpoints not built yet)
+The 25 original tests are unchanged and pass.
 
-Run the API:
+## Experiments
 
-```powershell
-uvicorn app.main:app --reload
-```
-
-Solve one case:
+All runners are resumable and record failures. `--mock` runs any arm offline (no scientific result).
 
 ```powershell
-curl -X POST http://localhost:8000/solve -H "Content-Type: application/json" -d @data/cases/example.json
+python scripts/make_splits.py                       # dev 40 / calibration 148 / test 200 (50 per cancer), fixed seed
+python scripts/run_adaptive_eval.py --arm B3-L+ --split development
+python scripts/run_adaptive_eval.py --arm Adaptive-L --split calibration
+python scripts/score_paper_eval.py judge-arm --arm-dir artifacts/adaptive/runs/Adaptive-L --condition adaptive_l
+python scripts/fit_calibration.py --source adaptive # gate model + Learn-then-Test thresholds, calibration split only
+python scripts/run_adaptive_eval.py --arm Adaptive-L --split calibration --budget 60000   # budget comparison
+python scripts/build_mutations.py                   # 126 M1/control pairs, 109 M2, 38 M3 (synthetic)
+python scripts/run_adaptive_eval.py --arm Adaptive-L --mutants artifacts/adaptive/mutations.jsonl
+python scripts/run_adaptive_eval.py --arm Adaptive-L --mutants artifacts/adaptive/mutations.jsonl --holdout-rules results/adaptive/mutation_holdout_rules.json
+python scripts/budget_shock.py                      # E3, offline
+python scripts/clinician_review.py export          # review sheets; then the reviewer fills them in
+python scripts/clinician_review.py apply           # records decisions; rejected rules and mutants are dropped
+python scripts/freeze.py write                      # refuses until the clinician review is complete; then tag, pre-register
+python scripts/run_adaptive_eval.py --arm Adaptive-L --split test --confirm-frozen   # once
+python scripts/analyse_adaptive.py                  # every table and figure from stored outputs and audit logs
 ```
 
-Run experiments:
+Arms: `B1-L` single call · `B3-L` original EvoMDT (frozen) · `B3-L+` with KB fix and compact handoff · `B2-L` plan-aware structured safety, fixed team · `Adaptive-L` Tier 2 only (the proposed system). Ablations: `--ablate no_selection|no_plan_aware|no_srb|no_rat|no_trc|no_plan_gap|no_compact`. `Adaptive-C` (Tier 1 cascade) and the `no_escalation`/`no_privacy` ablations exist in code but are out of scope: no local model is planned.
 
-```powershell
-python -m experiments.run_baselines --split dev
-python -m experiments.run_adaptive --split dev
-python -m experiments.ablations --split test
-python -m experiments.analyse
-```
-
-## Testing
-
-```powershell
-pytest
-```
-
-Core tests run on a mock backend with no LLM and no network. The safety-invariant tests are the ones to read first: `tests/test_safety_invariants.py`, `tests/test_gate.py` and `tests/test_router.py`.
+The test split opens only with `--confirm-frozen` and a freeze manifest that matches the tree. Thresholds are never tuned on it.
 
 ## Repository layout
 
 ```
-configs/          YAML configuration
-app/
-  main.py         FastAPI: POST /solve, GET /runs/{id}
-  orchestrator.py solve_case loop
-  profiling.py    case profiler (HCC schema)
-  scoring.py      complexity, risk, red flags, pathway selection
-  dag.py          task graph, topological sort, upward-rank priority
-  scheduler.py    resource-aware scheduler, budgets, safety-reserved budgeting
-  llm/            base interface, Ollama backend, OpenAI-compatible backend, mock backend
-  router.py       tier selection, model escalation, privacy filter, egress log
-  agents.py       role prompts and structured outputs
-  rag.py          chunking, hybrid BM25 + dense retrieval, provenance
-  gate.py         confidence, disagreement, evidence coverage, safety gate
-  escalation.py   escalation ladder, targeted re-consultation
-  coordinator.py  weighted consensus, final recommendation
-  audit.py        JSON audit log, calibration (ECE)
-data/             git-ignored: raw data, corpus, cases
-experiments/      pilot, baselines, adaptive runs, ablations, replay, analysis
-tests/            unit and safety-invariant tests
-frontend/         React UI (last phase)
-results/          run logs, tables, figures
+evomdt/
+  pipeline.py, consensus.py, prompts.py ...  original EvoMDT (baseline), extended behind config switches
+  llm.py               attempt-level accounting, max_tokens, response cache
+  orchestration/       Adaptive EvoMDT: engine, profiling, scoring, selection, dag, scheduler, gateway, router,
+                       evidence, safety, gate, calibration, remediation, handoff, release, audit, mock_backend
+data/rules/            sourced safety rules, lexicon, red flags (versioned)
+scripts/               KB and rule builders, splits, runners, calibration, mutations, budget shock, analysis, freeze
+tests/                 unit, property and invariant tests; tests/data holds the 108-item regression fixture
+docs/adaptive/         audit, plan, phase reports, deviations, F1-F19 and I1-I12 reports, status and limitations
+results/               paper_reproduction/ (baseline), adaptive/ (splits, mutations, calibration, budget shock)
 ```
-
-## Evaluation design
-
-**Systems compared** (backbone × pipeline):
-
-| | B1 single model | B2 fixed sequential | B3 fixed parallel | Adaptive |
-|---|---|---|---|---|
-| **S** (small model only) | B1-S | B2-S | B3-S | Adaptive-S |
-| **L** (DeepSeek only) | B1-L | B2-L (EvoMDT-style) | B3-L | Adaptive-L |
-| **C** (cascade) | – | – | – | **Adaptive-C (proposed)** |
-
-Ablations on Adaptive-C: no agent selection, no DAG scheduling, no early exit, no resource awareness, no SRB, no RAT, no TRC, no model escalation, no privacy routing.
-
-**Decision quality** (the HCC dataset has no ground-truth treatment plan, since all patients had TACE): guideline concordance against a rule table derived from NCCN HCC, non-inferiority against the fixed pipeline on the same backbone, and a rubric LLM-judge with a manual check of 20–30 cases.
-
-**Safety:** deterministic rule-based oracle; safety-violation rate, missed-escalation rate (target 0), cases where Safety could not run under tight budgets (target 0 with SRB).
-
-**Efficiency:** tokens, agent calls, cost per case at a stated reference list price, latency (rate-limit wait reported separately), peak RAM/VRAM, share of calls on Tier 1, model-escalation rate and precision.
-
-**Reliability:** expected calibration error per tier, agent disagreement, evidence coverage, provenance completeness.
-
-**Statistics:** paired Wilcoxon, McNemar, bootstrap 95% CIs, Holm correction, per-stratum results. Real and synthetic cases are reported separately. Splits: dev ≈ 35 / val ≈ 20 / test ≈ 50 real patients; the test split is run once.
 
 ## Reproducibility
 
-- Temperature 0 and fixed seeds for agents; three seeds for the headline comparison only.
-- Every model response is cached by (model, prompt, seed). Re-running tables from the cache needs no API calls.
-- Each result records date, endpoint, model name, and git commit.
-- API models can change or retire; the pinned model name and cache are the record of what was used.
+- Temperature 0 and seed 7 on every agent. Hosted models change without notice: record date, model name, git commit, KB manifest hash and rules hash (the audit log's `run_start` event does this).
+- Every LLM attempt, including failures, is in the audit log with its tokens. Publish each frozen run set's final audit head hashes.
+- `results/adaptive/splits.json` fixes the splits; its `test_sha256` must not change after publication.
 
 ## Limitations
 
-- Small real dataset (105 patients), all treated with TACE; synthetic cases fill the high-risk stratum.
-- No clinician-validated gold standard; quality is judged by guideline rules, the fixed pipeline and a model judge.
-- The judge and the Tier 2 model are both DeepSeek-family, so the judge may favour similar answers. A manual check mitigates but does not remove this.
-- NIM trial access has unpublished rate limits and may change. TODO: check the trial terms for research use.
-- One 8 GB local GPU limits local parallelism.
+- No clinician has reviewed the rules, red flags, the 108-item classification or the mutations yet. The freeze is blocked until they have (`scripts/clinician_review.py`).
+- Quality labels come from LLM judges compared with case-report plans, not physicians.
+- Four cancers, PMC-Patients case reports, LLM-extracted dossiers. No generalization claim.
+- The budget defaults are not yet sized for the four-call mandatory path (see the status document).
 - Not clinically validated. Do not use on real patients.
-
-## Roadmap
-
-| Weeks | Phase |
-|---|---|
-| 1–2 | Setup, data download, model smoke tests, small-model vs DeepSeek pilot, go/no-go |
-| 2–3 | Scoring, DAG, scheduler, router, gate, escalation, audit on a mock backend, with safety tests |
-| 3–5 | RAG corpus, agents, full pilot, baselines on both backbones |
-| 6–8 | Adaptive orchestrator end to end (Review 2) |
-| 9–10 | Gate calibration, own algorithms (SRB, RAT, PAC, TRC), privacy routing, API and UI |
-| 11–13 | Final experiments, ablations, statistics |
-| 14–15 | Report, paper draft, demo |
 
 ## References
 
 - Q. Liu et al., "EvoMDT: A Self-Evolving Multi-Agent System for Structured Clinical Decision-Making in Multi-Cancer," *npj Digital Medicine* 9, 124, 2026. doi:10.1038/s41746-025-02304-8
-- A. W. Moawad et al., "Multimodality Annotated HCC Cases with and without Advanced Imaging Segmentation (HCC-TACE-Seg)," The Cancer Imaging Archive, 2021. doi:10.7937/TCIA.5FNA-0924 (CC BY 4.0, citation required)
-- H. Topcuoglu, S. Hariri, M.-Y. Wu, "Performance-Effective and Low-Complexity Task Scheduling for Heterogeneous Computing," *IEEE TPDS* 13(3), 2002 (HEFT upward-rank priority)
-- Full literature mapping: see `docs/literature.md` (TODO)
+- A. W. Moawad et al., "Multimodality Annotated HCC Cases with and without Advanced Imaging Segmentation (HCC-TACE-Seg)," The Cancer Imaging Archive, 2021. doi:10.7937/TCIA.5FNA-0924 (CC BY 4.0)
+- H. Topcuoglu, S. Hariri, M.-Y. Wu, "Performance-Effective and Low-Complexity Task Scheduling for Heterogeneous Computing," *IEEE TPDS* 13(3), 2002 (HEFT upward rank)
+- A. N. Angelopoulos, S. Bates, E. J. Candès, M. I. Jordan, L. Lei, "Learn then Test: Calibrating Predictive Algorithms to Achieve Risk Control," 2021
+- Further references: blueprint Appendix B (read each primary source before citing)
 
 ## License
 
-TODO: choose a license for the code. Third-party data and guidelines keep their own terms (HCC-TACE-Seg: CC BY 4.0; NCCN guidelines: copyrighted, not redistributed).
+TODO: choose a license for the code. Third-party data keeps its own terms (HCC-TACE-Seg CC BY 4.0; openFDA labels CC0; guideline PDFs per `scripts/data_lock.json`; NCCN not used).
