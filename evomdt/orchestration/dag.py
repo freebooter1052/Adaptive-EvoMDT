@@ -130,12 +130,15 @@ def compute_task(task_id: str, budget: BudgetConfig, *, deps=(), soft_deps=(), m
                 est_seconds=budget.est_seconds.get(task_id, 1.0), prompt_est=0, max_tokens=0)
 
 
-def build_plan_dag(team: TeamDecision, budget: BudgetConfig, *, plan_aware: bool = True, support_check_llm: bool = True, handoff: str = "compact") -> TaskDAG:
+def build_plan_dag(team: TeamDecision, budget: BudgetConfig, *, plan_aware: bool = True, support_check_llm: bool = True, handoff: str = "compact",
+                   safety_sees_team: bool = False) -> TaskDAG:
     """Template for oncology plan tasks (blueprint Figure 4), restricted to the selected team.
 
     Treatment, Safety review, Coordinator and the release review are mandatory. Diagnostic and Monitoring are
     optional when selected; Diagnostic is a soft input to Treatment. With ``plan_aware`` off (an ablation), Safety
-    and Monitoring run beside Treatment, as in the baseline.
+    and Monitoring run beside Treatment, as in the baseline. With ``safety_sees_team`` the Safety review waits for
+    Diagnostic and Monitoring (soft: it proceeds if they were refused or failed), so that it can review every action
+    the Coordinator may merge. That is what makes skipping the release review possible.
     """
     dag = TaskDAG()
     dag.add(compute_task("profile", budget))
@@ -149,10 +152,11 @@ def build_plan_dag(team: TeamDecision, budget: BudgetConfig, *, plan_aware: bool
         soft_for_gate.append("diagnostic")
     dag.add(llm_task("treatment", "treatment", "treatment", budget, mandatory=True, deps=("constraints",), soft_deps=treatment_soft))
     upstream = ("treatment",) if plan_aware else ("constraints",)
-    dag.add(llm_task("safety_review", "safety", "safety", budget, mandatory=True, deps=upstream))
     if "monitoring" in team.selected:
         dag.add(llm_task("monitoring", "monitoring", "monitoring", budget, mandatory=False, deps=upstream))
         soft_for_gate.append("monitoring")
+    team_first = tuple(r for r in ("diagnostic", "monitoring") if r in team.selected) if safety_sees_team and plan_aware else ()
+    dag.add(llm_task("safety_review", "safety", "safety", budget, mandatory=True, deps=upstream, soft_deps=team_first))
     gate_deps = ("treatment", "safety_review")
     if support_check_llm:
         dag.add(llm_task("support_check", "support_check", "support_check", budget, mandatory=False, deps=("treatment",)))

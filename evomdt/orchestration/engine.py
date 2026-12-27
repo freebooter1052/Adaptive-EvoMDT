@@ -48,6 +48,8 @@ from .prompting import (
     render_plan,
     render_rule_findings,
     specialist_system_prompt,
+    TEAM_ACTIONS_TASK,
+    parse_support_judgements,
     support_check_prompt,
 )
 from .release import finalize
@@ -59,6 +61,7 @@ from .safety import (
     apply_structured_guardrail,
     barrier1_constraints,
     build_verdict,
+    coordinator_diff,
     normalize_actions,
     render_constraints,
 )
@@ -119,6 +122,7 @@ class RunState:
     plan: list[StructuredAction] = field(default_factory=list)  # Treatment's current plan (reviewed at the gate).
     verdict: SafetyVerdict | None = None
     verdicts: list[SafetyVerdict] = field(default_factory=list)
+    also_shown: list[StructuredAction] = field(default_factory=list)  # Other agents' actions the current verdict's review saw.
     carried: list[SafetyBlock] = field(default_factory=list)
     gate_reports: list[GateReport] = field(default_factory=list)
     gate_failed: list[str] = field(default_factory=list)
@@ -206,7 +210,7 @@ class AdaptiveEvoMDT:
         audit.append("team", selected=team.selected, skipped=team.skipped, reasons=team.reasons, needs=team.needs, tiers=team.tiers)
         dag = build_plan_dag(team, budget, plan_aware=cfg.orchestration.plan_aware,
                              support_check_llm=cfg.evidence.support_check == "llm" and self.knowledge_base is not None,
-                             handoff=cfg.orchestration.handoff)
+                             handoff=cfg.orchestration.handoff, safety_sees_team=cfg.orchestration.release_review == "if_changed")
         if cfg.orchestration.team == "full":  # Fixed-team arm (B2-L): every specialist is part of the mandatory path.
             for role in ("diagnostic", "monitoring"):
                 if role in dag.tasks:
@@ -388,10 +392,18 @@ class _Run:
         plan_aware = self.cfg.orchestration.plan_aware
         pre = build_verdict(st.plan, st.profile, self.system.rules, self.lexicon, barrier=2, agent_output=None)
         peer = None
+        shown: list[StructuredAction] = []
+        review_task = SAFETY_REVIEW_TASK if plan_aware else None
         if plan_aware:
-            peer = "\n\n".join([peer_context_plan(st.plan), render_rule_findings(pre), "Barrier-1 constraints:\n" + render_constraints(st.constraints)])
+            parts = [peer_context_plan(st.plan), render_rule_findings(pre), "Barrier-1 constraints:\n" + render_constraints(st.constraints)]
+            if self.cfg.orchestration.release_review == "if_changed":
+                shown = [a for role in ("diagnostic", "monitoring") for a in st.role_actions.get(role, [])]
+                if shown:
+                    parts.append("Actions from other agents:\n" + render_plan(shown))
+                    review_task = f"{SAFETY_REVIEW_TASK} {TEAM_ACTIONS_TASK}"
+            peer = "\n\n".join(parts)
         evidence_ids = list(dict.fromkeys(st.role_evidence.get("safety", []) + [e for a in st.plan for e in a.evidence_ids]))
-        output = await self._call_specialist(task, "safety", peer=peer, extra_task=SAFETY_REVIEW_TASK if plan_aware else None, evidence_ids=evidence_ids)
+        output = await self._call_specialist(task, "safety", peer=peer, extra_task=review_task, evidence_ids=evidence_ids)
         st.outputs["safety"] = output
         # Safety's required mitigations name the drugs it accepted ("screen HBV before rituximab"), so they count
         # toward agreement; its avoid actions feed the polarity check.
@@ -399,7 +411,8 @@ class _Run:
         st.first_round.setdefault("safety", st.role_actions["safety"])
         st.first_outputs.setdefault("safety", output)
         verdict = build_verdict(st.plan, st.profile, self.system.rules, self.lexicon, barrier=2, agent_output=output,
-                                model_name=task.id, tier=2, carried_blocks=st.carried)
+                                model_name=task.id, tier=2, carried_blocks=st.carried, also_shown=shown)
+        st.also_shown = shown
         self._store_verdict(verdict, task.id)
         return verdict
 
@@ -423,37 +436,44 @@ class _Run:
             return
         found = await asyncio.to_thread(self.evidence.plan_gap, targets, trigger=trigger, widen=widen)
         pairs: list[dict[str, str]] = []
+        # Same action, same text, temperature 0: a pair the LLM has judged is never sent again.
+        judged = {(j.action_id, j.evidence_id) for j in self.ledger_evidence.support if j.method == "llm"}
         for action in targets:
             candidates = list(dict.fromkeys(action.evidence_ids + [s.evidence_id for s in found.get(action.action_id, [])[:3]]))
-            for evidence_id in candidates[:4]:
+            for evidence_id in [e for e in candidates if (action.action_id, e) not in judged][:4]:
                 snippet = self.ledger_evidence.snippets.get(evidence_id)
                 if snippet is not None:
                     pairs.append({"action_id": action.action_id, "action": action.text, "evidence_id": evidence_id,
                                   "evidence": snippet.text[: self.cfg.evidence.render_chars], "source_type": snippet.source_type})
         if not pairs:
             return
+        by_id = {a.action_id: a for a in targets}
+        lexical = {}
+        for pair in pairs:
+            lexical[(pair["action_id"], pair["evidence_id"])] = await asyncio.to_thread(
+                self.evidence.lexical_support, by_id[pair["action_id"]], self.ledger_evidence.snippets[pair["evidence_id"]])
         judgements: list[SupportJudgement] = []
-        if self.cfg.evidence.support_check == "llm" and task is not None:
+        # Text that neither names the action's concept nor is on topic counts as unsupported without an LLM call. The
+        # shortcut runs in that direction only: the lexical check is too generous to be trusted for "supported".
+        to_judge = [p for p in pairs if lexical[(p["action_id"], p["evidence_id"])] != "unsupported"]
+        if self.cfg.evidence.support_check == "llm" and task is not None and to_judge:
             route = self.router.route("support_check", st.ratchet.level)
-            messages = [ChatMessage(role="system", content=SUPPORT_CHECK_SYSTEM), ChatMessage(role="user", content=support_check_prompt(pairs))]
+            messages = [ChatMessage(role="system", content=SUPPORT_CHECK_SYSTEM), ChatMessage(role="user", content=support_check_prompt(to_judge))]
             try:
-                trace, _ = await self.gateway.call(task, messages, parse_json_content, model_key=route.model_key, purpose="support_check")
-                allowed = {(p["action_id"], p["evidence_id"]) for p in pairs}
-                for item in (trace.parsed or {}).get("judgements", []):
-                    key = (str(item.get("action_id")), str(item.get("evidence_id")))
-                    verdict = str(item.get("verdict", "")).lower()
-                    if key in allowed and verdict in {"supported", "partial", "unsupported"}:  # Fabricated pairs are ignored.
-                        judgements.append(SupportJudgement(action_id=key[0], evidence_id=key[1], verdict=verdict, method="llm", note=str(item.get("note", ""))[:200]))
+                trace, _ = await self.gateway.call(
+                    task, messages, lambda content: parse_support_judgements(parse_json_content(content)), model_key=route.model_key, purpose="support_check")
+                allowed = {(p["action_id"], p["evidence_id"]) for p in to_judge}
+                for action_id, evidence_id, verdict in trace.parsed:
+                    if (action_id, evidence_id) in allowed and verdict in {"supported", "partial", "unsupported"}:  # Fabricated pairs are ignored.
+                        judgements.append(SupportJudgement(action_id=action_id, evidence_id=evidence_id, verdict=verdict, method="llm"))
             except BudgetExhausted:
                 raise
             except Exception as exc:  # A failed support call falls back to the lexical check; the failure is audited.
                 self.audit.append("support_check_failed", error=f"{type(exc).__name__}: {str(exc)[:200]}")
-        if not judgements:
-            by_id = {a.action_id: a for a in targets}
-            for pair in pairs:
-                snippet = self.ledger_evidence.snippets[pair["evidence_id"]]
-                verdict = await asyncio.to_thread(self.evidence.lexical_support, by_id[pair["action_id"]], snippet)
-                judgements.append(SupportJudgement(action_id=pair["action_id"], evidence_id=pair["evidence_id"], verdict=verdict, method="lexical"))
+        if judgements:  # The LLM ran: only the pre-screened pairs take a lexical verdict, always "unsupported".
+            judgements += [SupportJudgement(action_id=a, evidence_id=e, verdict="unsupported", method="lexical") for (a, e), v in lexical.items() if v == "unsupported"]
+        else:
+            judgements = [SupportJudgement(action_id=a, evidence_id=e, verdict=v, method="lexical") for (a, e), v in lexical.items()]
         self.ledger_evidence.support += judgements
         self.audit.append("support_check", pairs=len(pairs), judgements=[j.model_dump() for j in judgements],
                           actions={a.action_id: a.text for a in targets})
@@ -714,6 +734,11 @@ class _Run:
         self._audit_guardrail(guarded, barrier=3)
         final = guarded.actions
         verdict = reviewed_hashes.get(plan_hash(final))
+        if verdict is None:
+            carried = self._carry_reviewed_verdict(final)
+            if carried is not None:
+                final, verdict = carried
+                self._store_verdict(verdict, f"{task.id}_unchanged")
         attempts = 0
         current_task: Task | None = task
         while verdict is None or verdict.plan_hash != plan_hash(final):
@@ -751,6 +776,28 @@ class _Run:
         st.final_plan = final
         st.final_verdict = verdict
 
+    def _carry_reviewed_verdict(self, final: list[StructuredAction]) -> tuple[list[StructuredAction], SafetyVerdict] | None:
+        """Skip the LLM release review when the Coordinator left the content Safety reviewed unchanged (deviation D31).
+        The rules still run on the exact final plan, and every decision is audited. None means a review is needed."""
+        st = self.st
+        if self.cfg.orchestration.release_review != "if_changed":
+            return None
+        verdict = st.verdict
+        if not self.cfg.orchestration.plan_aware or verdict is None or not verdict.agent_reviewed or not verdict.rules_complete or verdict.plan_hash != plan_hash(st.plan):
+            self.audit.append("release_review", skipped=False, changes=["no current Safety agent verdict on the reviewed plan"])
+            return None
+        reviewed = apply_structured_guardrail(st.plan, verdict, self.lexicon).actions  # The verdict applied: blocks out, requirements in.
+        diff = coordinator_diff(final, reviewed, st.also_shown, self.lexicon)
+        plan = [*final, *diff.restore]
+        carried = None
+        if not diff.changes:
+            carried = self._derive_verdict(verdict, plan)
+            if carried is None:
+                diff.changes.append("the deterministic rules or an open block need a fresh review of the final plan")
+        self.audit.append("release_review", skipped=carried is not None, changes=diff.changes, restored=[a.text for a in diff.restore],
+                          new_passive=diff.new_passive, plan_hash=plan_hash(plan))
+        return (plan, carried) if carried is not None else None
+
     def _derive_verdict(self, verdict: SafetyVerdict, derived_plan: list[StructuredAction]) -> SafetyVerdict | None:
         """Carry a verdict to the plan produced by applying that same verdict (its blocked actions removed, its
         protective requirements added), if the deterministic rules find nothing new there. Found necessary in the
@@ -759,7 +806,9 @@ class _Run:
         check = build_verdict(derived_plan, self.st.profile, self.system.rules, self.lexicon, barrier=3, agent_output=None, carried_blocks=self.st.carried)
         if check.flags or check.missing_required or verdict.unresolved_blocks(derived_plan) or check.unresolved_blocks(derived_plan):
             return None
-        return verdict.model_copy(update={"plan_hash": plan_hash(derived_plan), "derived_from": verdict.plan_hash})
+        return verdict.model_copy(update={
+            "plan_hash": plan_hash(derived_plan), "derived_from": verdict.plan_hash, "barrier": 3, "flags": check.flags,
+            "missing_required": check.missing_required, "rules_checked": check.rules_checked, "rules_complete": check.rules_complete})
 
     def _audit_guardrail(self, result, *, barrier: int) -> None:
         if result.removed or result.added:

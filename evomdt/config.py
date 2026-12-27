@@ -144,6 +144,9 @@ class OrchestrationConfig(BaseModel):
     gate: Literal["four_condition", "safety_only"] = "four_condition"
     remediation: bool = True
     max_rounds: int = Field(default=2, ge=1, le=6)
+    # "always": an LLM Safety review of every final plan. "if_changed": the review is skipped when a deterministic
+    # check shows the Coordinator left the clinical content Safety already reviewed unchanged (deviation D31).
+    release_review: Literal["always", "if_changed"] = "always"
     tier2: str | None = None  # Defaults to runtime.default_llm.
     tier1: str | None = None
     cascade: bool = False  # Tier 1 routing stays off until its pilot passes (blueprint A5).
@@ -195,7 +198,8 @@ class BudgetConfig(BaseModel):
             "coordinator": 12000,  # compact handoff; measured max 9,659
             "coordinator_full": 21000,  # full handoff (archived q99 19,956)
             "safety_release": 8500,  # measured max 6,915
-            "support_check": 6000,  # measured max 4,764
+            # Compact pair format (D32): live pair sets rebuilt in it need at most about 4,000. Was 6,000.
+            "support_check": 4500,
             "reconsult": 6000,
         }
     )
@@ -306,6 +310,20 @@ class RulesConfig(BaseModel):
     red_flags_path: str = "data/rules/red_flags.json"
 
 
+class BaselinesConfig(BaseModel):
+    """Protocol sizes of the published comparison systems (evomdt/baselines.py). Defaults follow the authors' code."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    medagents_experts: int = Field(default=5, ge=1)
+    medagents_vote_rounds: int = Field(default=3, ge=1)
+    mdagents_experts: int = Field(default=5, ge=1)
+    mdagents_rounds: int = Field(default=5, ge=1)
+    mdagents_turns: int = Field(default=5, ge=1)
+    mdagents_teams: int = Field(default=3, ge=1)
+    mdagents_team_size: int = Field(default=3, ge=1)
+
+
 class CacheConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -337,6 +355,7 @@ class AppConfig(BaseModel):
     profiler: ProfilerConfig = Field(default_factory=ProfilerConfig)
     rules: RulesConfig = Field(default_factory=RulesConfig)
     cache: CacheConfig = Field(default_factory=CacheConfig)
+    baselines: BaselinesConfig = Field(default_factory=BaselinesConfig)
 
     @model_validator(mode="after")
     def adaptive_mode_protects_safety(self) -> "AppConfig":
@@ -366,6 +385,7 @@ class AppConfig(BaseModel):
             profiler=raw.get("profiler", {}),
             rules=raw.get("rules", {}),
             cache=raw.get("cache", {}),
+            baselines=raw.get("baselines", {}),
         )
 
     @property

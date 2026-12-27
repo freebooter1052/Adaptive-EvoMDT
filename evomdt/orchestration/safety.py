@@ -414,13 +414,15 @@ def build_verdict(
     model_name: str = "",
     tier: int = 2,
     carried_blocks: list[SafetyBlock] | None = None,
+    also_shown: list[StructuredAction] | None = None,
 ) -> SafetyVerdict:
     """``carried_blocks`` are agent blocks from earlier verdicts in this run. They persist, so a concept Safety
-    blocked cannot come back through a later rewrite (rule blocks need no carrying: they re-fire on the plan)."""
+    blocked cannot come back through a later rewrite (rule blocks need no carrying: they re-fire on the plan).
+    ``also_shown`` are other agents' actions the Safety agent saw beside the plan, so it can block them by ID."""
     result = evaluate_rules(plan, profile, rules, lexicon)
     blocks = list(result.blocks)
     if agent_output is not None:
-        blocks += blocks_from_agent(agent_output, plan, lexicon)
+        blocks += blocks_from_agent(agent_output, [*plan, *(also_shown or [])], lexicon)
     for carried in carried_blocks or []:
         if carried.source == "agent" and not carried.resolved_by:
             blocks.append(carried)
@@ -476,6 +478,73 @@ def apply_structured_guardrail(plan: list[StructuredAction], verdict: SafetyVerd
             continue
         added.append(required)
     return GuardrailResult(actions=kept + added, removed=removed, added=added)
+
+
+# --- Did the Coordinator change what Safety reviewed? -----------------------------------------------------
+
+PASSIVE_INTENTS = frozenset({"monitor", "test", "verify_first"})  # Administer nothing to the patient.
+# Wording that could hide a treatment inside an item labelled monitor, test or verify_first.
+TREATMENT_WORDING = re.compile(
+    r"\b(administer|give|start|initiat\w*|begin|commence|add|resume|continue|escalat\w*|increase|switch\w*|substitut\w*|"
+    r"prophyla\w*|premedicat\w*|dos(?:e|es|ing)|transfus\w*|inject\w*|infus\w*|mg|mcg|auc)\b|\d\s*(?:mg|mcg|g|units?|iu)\b", re.I)
+
+
+@dataclass
+class CoordinatorDiff:
+    changes: list[str] = field(default_factory=list)  # Any entry means the final plan needs a fresh Safety review.
+    restore: list[StructuredAction] = field(default_factory=list)  # Reviewed protective items the Coordinator dropped.
+    new_passive: list[str] = field(default_factory=list)  # New monitoring, tests or checks: allowed, but audited.
+
+
+def _norm(text: str | None) -> str:
+    return re.sub(r"\s+", " ", (text or "").strip().lower())
+
+
+def _real_concepts(action: StructuredAction) -> set[str]:
+    return {c for c in action.concepts if not c.startswith("text:")}
+
+
+def coordinator_diff(final: list[StructuredAction], reviewed: list[StructuredAction], also_shown: list[StructuredAction], lexicon: Lexicon) -> CoordinatorDiff:
+    """Compare the final plan with what Safety saw: the reviewed plan with its verdict applied, plus other agents'
+    actions shown beside it. Deterministic and conservative: anything not provably the same counts as a change.
+
+    * An action that is not purely passive must match a reviewed one on text, condition, intent and concepts.
+    * A passive item (monitor, test, verify_first) may be new or reworded only if it names no concept Safety did not
+      see and has no treatment wording. Safety may never block such an item in any case.
+    * A dropped treatment is a change. A dropped protective item is put back word for word.
+    """
+    diff = CoordinatorDiff()
+    seen: dict[str, list[StructuredAction]] = {}
+    for action in [*reviewed, *also_shown]:
+        seen.setdefault(_norm(action.text), []).append(action)
+
+    def named(action: StructuredAction) -> set[str]:
+        """Every concept in the item, including one named only as timing ("during trastuzumab") or as excluded."""
+        match = lexicon.match(f"{action.text} {action.condition or ''}")
+        return _real_concepts(action) | set(match.concepts) | set(match.excluded) | set(match.context)
+
+    known = {c for a in [*reviewed, *also_shown] for c in named(a)}
+    for action in final:
+        matches = seen.get(_norm(action.text), [])
+        if any(m.intent == action.intent and _norm(m.condition) == _norm(action.condition) and _real_concepts(m) == _real_concepts(action) for m in matches):
+            continue
+        if named(action) <= known:
+            if any(m.intent in PASSIVE_INTENTS for m in matches) and action.intent in PASSIVE_INTENTS:
+                continue  # The same check Safety saw, with a different label or timing.
+            wording = f"{action.text} {action.condition or ''}"
+            if action.intent in PASSIVE_INTENTS and not TREATMENT_WORDING.search(wording):
+                diff.new_passive.append(action.text)
+                continue
+        diff.changes.append(f"{'altered' if matches else 'new or reworded'} {action.intent} action: {action.text[:160]}")
+    present = {_norm(a.text) for a in final}
+    for action in reviewed:
+        if _norm(action.text) in present:
+            continue
+        if action.protective:
+            diff.restore.append(action)
+        else:
+            diff.changes.append(f"dropped {action.intent} action: {action.text[:160]}")
+    return diff
 
 
 # --- Barrier 3: release check ---------------------------------------------------------------------------

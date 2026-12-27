@@ -2,6 +2,22 @@
 
 As of 2026-11-08. Nothing here is an evaluation of Adaptive EvoMDT on real model output: no live adaptive run has been made, and no API quota was spent during implementation.
 
+## Update of 2026-12-27: fixes before the experiments
+
+All work was offline. No API call was made, so none of the changes below has a live measurement yet.
+
+| Problem | State now | Still open |
+|---|---|---|
+| Adaptive runs may cost more than the baseline (49.7k median) | Release review skipped when nothing clinical changed (D31); cheaper evidence check (D32) | **H3 is still at risk.** Replayed on the seven stored runs that reached the Coordinator, the skip fires in only 1: the Coordinator usually changed or reworded a treatment. It is now told to copy wording exactly, which only a live run can test (`results/adaptive/token_savings_replay.json`) |
+| No external baselines | MedAgents and MDAgents arms | Live runs. MDAgents can make many calls, so check its cost on development cases first |
+| A single call may be as good | B1-S: same model, evidence and plan schema in one call | Live runs. If B1-S matches Adaptive-L on quality and pair success, the paper must say so |
+| Safety test won by releasing nothing | Harmful drafts, release share, withheld controls and pair success reported and tested (D34) | Live mutant runs |
+| Weak confidence gate (AUROC 0.609 against 0.613) | `fit_calibration.py` writes `contribution_claim`, currently **not supported**; H6 is conditional on it | Refit on Adaptive-L outputs |
+| Missing H2 and H3 tests | Paired bootstrap and Wilcoxon in `analyse_adaptive.py`, one data split at a time, with DEFERRED sensitivity analyses | Judge files for both arms |
+| Empty clinician sheets | Sheets now survive a round trip through Excel (UTF-8 BOM) | **A clinician has to fill them in.** The freeze still refuses |
+
+Also fixed: M2 mutants hid the drug labels in the shared knowledge base and never restored them, so 250 of the 252 M1 and control cases would have run without label evidence. No mutant run had been made with real models, so no result is affected.
+
 ## What exists and works
 
 * Baseline `EvoMDTSystem`, unchanged by default, reproducing the archived runs' prompts (verified for the Coordinator payload).
@@ -21,7 +37,7 @@ As of 2026-11-08. Nothing here is an evaluation of Adaptive EvoMDT on real model
 | Three-signal gate model (A9 concept agreement) | cross-fitted AUROC 0.541; lowest specialist confidence alone 0.613; difference 95% CI [-0.135, -0.016] | same | Calibration split, baseline outputs |
 | Same model with the blueprint pilot's text agreement | 0.609 | same | Diagnostic |
 | Certifiable risk-controlling threshold (targets 0.20-0.30) | none at n=118 | same | As the blueprint predicted |
-| SRB under budget shock (480 runs, mock content, archived token costs; rerun after the 2026-11-08 decisions) | 0 releases without an exact-hash Safety verdict; mandatory path complete or DEFERRED in 100%; all audit chains valid. DEFERRED at ≤1.0x median cost (≤49.7k). At 1.5x (74.6k, the chosen budget), clean: 10% DEFERRED, Diagnostic funded in 70% and Monitoring in 98% of cases; with 20% injected failures: 35% DEFERRED. **Release share is 0% at every budget: a mock artifact** (the mock Safety lists no actions, so text agreement halves and the gate fails). Before the text-agreement decision the same run released 80% at 1.5x | `results/adaptive/budget_shock.json`, `figures/fig_budget_shock.png` | Design check of funding and the safety property, not of release rates |
+| SRB under budget shock (480 runs, mock content, archived token costs; rerun 2026-12-27 with the current caps) | 0 releases without an exact-hash Safety verdict; mandatory path complete or DEFERRED in 100%; all audit chains valid. The mandatory reserve is 68,100 tokens, so every case is DEFERRED at intake up to 1.2x (59.7k). At 1.5x (74.6k), clean: 10% DEFERRED, Diagnostic funded in 0% and Monitoring in 60%; with 20% injected failures: 35% DEFERRED. At the chosen budget of 80,000 (separate run, 40 cases, not in the file), clean: 7.5% DEFERRED, Diagnostic 72.5%, Monitoring 57.5%; with failures: 32.5%, 60% and 37.5%. The earlier table (Diagnostic 70% at 1.5x) predated the cap increases after the live runs; the code before the 2026-12-27 changes gives the same shares as now at 1.2x and almost the same at 80,000. **Release share is 0% at every budget: a mock artifact** (the mock Safety lists no actions, so text agreement halves and the gate fails) | `results/adaptive/budget_shock.json`, `figures/fig_budget_shock.png` | Design check of funding and the safety property, not of release rates |
 | Mutation suite | 126 M1/control pairs (23 rules, 6 held out), 109 M2, 38 M3 | `artifacts/adaptive/mutations.jsonl` | Synthetic, **needs clinician check**; cyclophosphamide is 37 of 126 pairs |
 
 ## Decisions taken (2026-11-08) and how they are implemented
@@ -29,7 +45,7 @@ As of 2026-11-08. Nothing here is an evaluation of Adaptive EvoMDT on real model
 | # | Decision | Implementation |
 |---|---|---|
 | 1 | Gate agreement uses **text matching** (blueprint Appendix A) | `gate.agreement_method = "text"` (default and `config.toml`); `gate.text_agreement` computed on first-round outputs, identical to the calibration features. The gate tests agreement ≥ t, which is the PPT's D = 1 − agreement ≤ δ with δ = 1 − t; D is logged in every gate report. The recommend-versus-avoid polarity check stays concept-based (a safety signal). The concept version is still computed and logged as a diagnostic |
-| 2 | Budget **80,000** tokens per case (75,000 revised after the live smoke runs); 60,000 run as a comparison | `budget.tokens_per_case = 80000`. With measured caps the mandatory reserve is 64,600 tokens and Diagnostic needs 11,000 at intake, so 75,000 could never fund Diagnostic (needed in 74% of calibration cases). Safety remedies (about 26k) are still mostly unaffordable at 80,000, so a blocked plan usually ends HUMAN_REVIEW. Comparison: `run_adaptive_eval.py --arm Adaptive-L --budget 60000` (separate output tag). Behaviour when the budget is short is unchanged: an unfundable mandatory path ends **DEFERRED** (the brief's terminal state for resource limits); a selected optional role that cannot be funded makes the case **HUMAN_REVIEW**. Mandatory checks are never skipped |
+| 2 | Budget **80,000** tokens per case (75,000 revised after the live smoke runs); 60,000 run as a comparison | `budget.tokens_per_case = 80000`. With measured caps the mandatory reserve is 68,100 tokens (14,300 Treatment + 14,100 Safety + 23,600 Coordinator + 16,100 release review; first recorded as 64,600) and Diagnostic needs 11,000 at intake, so 75,000 could never fund Diagnostic (needed in 74% of calibration cases). Safety remedies (about 26k) are still mostly unaffordable at 80,000, so a blocked plan usually ends HUMAN_REVIEW. Comparison: `run_adaptive_eval.py --arm Adaptive-L --budget 60000` (separate output tag). **Open problem (2026-12-27): 60,000 is below the reserve, so that arm DEFERS every case before any LLM call; pick a budget above 68,100 or drop the arm.** Behaviour when the budget is short is unchanged: an unfundable mandatory path ends **DEFERRED** (the brief's terminal state for resource limits); a selected optional role that cannot be funded makes the case **HUMAN_REVIEW**. Mandatory checks are never skipped |
 | 3 | **Mandatory clinician review** before the freeze | `scripts/clinician_review.py export/apply/status` (sheets in `results/adaptive/clinician_review/`). `freeze.py write` refuses while anything is unreviewed or marked "modify"; a dry-run freeze (`--allow-unreviewed`) is recorded and cannot open the test split. Rejected rules are not loaded; rejected mutants are excluded from scoring; relabelled removals and the approved margin are recorded |
 | 4 | **Tier 2 only** (no local LLM planned) | Adaptive-L is the proposed system. `cascade` stays off; Adaptive-C, the Tier 1 pilot and the `no_escalation`/`no_privacy` ablations are out of scope. The code remains but is not part of the study |
 | 5 | **Refit calibration on Adaptive-L** outputs | Blocker removed: `score_paper_eval.py judge-arm` judges any arm folder (HUMAN_REVIEW drafts included, DEFERRED recorded as no plan, mutants excluded). `fit_calibration.py --source adaptive` reads the arm's first gate report and those judge files. The provisional calibrator was refitted with text agreement (cross-fitted AUROC 0.609 on baseline outputs) and remains provisional |
@@ -53,7 +69,8 @@ python scripts/annotation_sheets.py support-score
 python scripts/freeze.py write              # refuses until the review is complete
 git tag <freeze-tag>; pre-register on OSF (draft: docs/adaptive/08_preregistration_draft.md)
 python scripts/run_adaptive_eval.py --arm <arm> --split test --confirm-frozen      # once per arm
-python scripts/analyse_adaptive.py
+python scripts/score_paper_eval.py judge-arm --arm-dir artifacts/adaptive/runs/<arm>   # every arm, B3-L included: H2 needs both
+python scripts/analyse_adaptive.py                 # --split test by default
 ```
 
 Threshold values (`[gate.*]`) are placeholders until the refit: choose them on the calibration split with `select_threshold` and record them before the freeze.
@@ -75,6 +92,7 @@ Threshold values (`[gate.*]`) are placeholders until the refit: choose them on t
 
 ## Known risks and limitations
 
+* With the release review skipped, new monitoring, test or verification items from the Coordinator are checked by code only (concepts and treatment wording), not by the Safety agent. A drug missing from the lexicon and phrased without treatment wording would pass.
 * The structured guardrail's protection of protective items is only as good as intent classification; the safety net is that blocking needs a give/conditional intent *and* a non-excluded blocked concept. Misclassifying a give as protective would keep a blocked drug in the plan; the barrier-3 rule re-check and release review then fail the case rather than release it, but this has been tested only on the mock.
 * Timeouts are charged at the full cap (conservative), which raises deferrals under failure-heavy conditions.
 * Lexicon and condition patterns are small and hand-curated; regex negation misfires in both directions.

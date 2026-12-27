@@ -109,6 +109,17 @@ def appendix_a_diagnostic(rows: list[dict], labels: list[int]) -> dict:
     }
 
 
+def contribution_claim(diffs: list[float]) -> dict:
+    """The calibrated confidence may be called an improvement only if it beats the simplest alternative, the lowest
+    specialist confidence, with the whole 95% interval above zero. Otherwise it is an implementation detail."""
+    low = float(np.percentile(diffs, 2.5)) if diffs else float("nan")
+    supported = low > 0
+    return {"supported": supported, "statement": (
+        "The calibrated model separates acceptable from unacceptable plans better than the lowest specialist confidence alone."
+        if supported else
+        "No evidence that the calibrated model beats the lowest specialist confidence alone. Do not claim it as a contribution.")}
+
+
 def crossfit(rows: list[dict], labels: list[int], seed: int = 7, folds: int = 5, repeats: int = 20) -> np.ndarray:
     y = np.array(labels)
     rng = np.random.default_rng(seed)
@@ -184,6 +195,7 @@ def main() -> int:
         "agreement_method": METHOD,
         "diagnostic_a9_concept_agreement": appendix_a_diagnostic(rows, labels) if args.source == "archived" else None,
         "auroc_difference_vs_lowest_confidence_95ci": [round(float(np.percentile(diffs, 2.5)), 4), round(float(np.percentile(diffs, 97.5)), 4)],
+        "contribution_claim": contribution_claim(diffs),
         "ece_in_sample": expected_calibration_error(fitted, labels),
         "coefficients": dict(zip(FEATURES, [round(c, 4) for c in model.coef])),
         "threshold_selection": {str(t): select_threshold(list(crossfitted), list(1 - y), grid, risk_target=t) for t in args.targets},

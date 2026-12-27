@@ -31,11 +31,11 @@ DECISIONS = {"approve", "reject", "modify"}
 
 def _write(path: Path, rows: list[dict], force: bool) -> str:
     if path.exists() and not force:
-        with path.open(encoding="utf-8") as handle:
+        with path.open(encoding="utf-8-sig") as handle:
             if any(row.get("decision") for row in csv.DictReader(handle)):
                 return f"kept {path.name} (already has reviewer decisions; use --force to overwrite)"
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as handle:
+    with path.open("w", newline="", encoding="utf-8-sig") as handle:  # Excel needs the BOM to read and re-save UTF-8.
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]) + REVIEW_COLUMNS)
         writer.writeheader()
         for row in rows:
@@ -80,7 +80,7 @@ def _read(name: str) -> list[dict]:
     path = SHEETS / name
     if not path.exists():
         return []
-    with path.open(encoding="utf-8") as handle:
+    with path.open(encoding="utf-8-sig") as handle:  # A sheet saved by Excel starts with a BOM.
         return list(csv.DictReader(handle))
 
 

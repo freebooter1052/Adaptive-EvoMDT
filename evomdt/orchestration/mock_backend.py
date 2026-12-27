@@ -60,6 +60,9 @@ class MockScenario:
     completion_tokens: dict[str, int] = field(default_factory=dict)
     latency: float = 0.0
     reconsult_changes: bool = False
+    baseline_complexity: str = "intermediate"  # MDAgents triage answer.
+    baseline_vote: str = "yes"  # MedAgents ballots.
+    baseline_debate: bool = False  # Whether MDAgents experts ever write to each other.
 
 
 def detect_role(messages: list[dict]) -> str:
@@ -77,6 +80,8 @@ def detect_role(messages: list[dict]) -> str:
     if len(messages) == 1 and system.startswith("You are an expert physician. Answer the task below."):
         return "single"
     match = ROLE_LINE.search(user)
+    if match is None and ("Return JSON only" in user or "preparing the complete tumour-board recommendation" in system):
+        return "baseline"
     return match.group(1) if match else "unknown"
 
 
@@ -184,13 +189,23 @@ class MockServer:
             actions = s.treatment_plan if base == "treatment" else s.monitoring_actions if base == "monitoring" else s.diagnostic_actions
             return self._specialist(base, actions, messages)
         if role == "support_check":
-            pairs = json.loads(messages[-1]["content"].split("\n", 1)[1])
-            return {"judgements": [{"action_id": p["action_id"], "evidence_id": p["evidence_id"], "verdict": s.support_verdict, "note": "mock"} for p in pairs]}
+            body = json.loads(messages[-1]["content"].split("\n", 1)[1])
+            return {"judgements": {a: {e: s.support_verdict for e in item["evidence_ids"]} for a, item in body["actions"].items()}}
         if role == "profiler":
             return {"facts": []}
         if role == "single":
             plan = s.treatment_plan
             return {"final_answer": "Based on the case, " + "; ".join(a["action"] for a in plan)}
+        if role == "baseline":  # evomdt.baselines: one reply that answers every step.
+            plan = [dict(a, rationale="mock", citations=self._cite(messages)) for a in s.treatment_plan]
+            experts = [{"role": f"Specialist {i}", "expertise": "mock"} for i in range(1, 4)]
+            speaks = s.baseline_debate and self.calls_by_role["baseline"] % 7 == 0
+            return {
+                "complexity": s.baseline_complexity, "experts": experts, "teams": [{"goal": f"Team {i}", "members": experts} for i in range(1, 4)],
+                "vote": s.baseline_vote, "messages": [{"to": 1, "message": "mock"}, {"to": 2, "message": "mock"}] if speaks else [],
+                **{k: f"mock {k}" for k in ("analysis", "report", "revisions", "answer", "request", "findings")},
+                "summary": "mock", "final_answer": "Mock recommendation", "final_plan": plan, "decision_rationale": "mock", "final_confidence": 0.8,
+            }
         if role == "coordinator":
             if s.coordinator_mutation == "fail":
                 return {"not": "a coordinator output"}  # Fails validation every attempt.

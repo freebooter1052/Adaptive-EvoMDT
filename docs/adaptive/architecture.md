@@ -38,6 +38,7 @@ flowchart LR
   diagnostic -.-> treatment
   treatment --> safety_review
   treatment --> monitoring["monitoring (optional)"]
+  monitoring -.-> safety_review
   treatment --> support_check["support_check (optional)"]
   safety_review --> gate
   monitoring -.-> gate
@@ -45,7 +46,7 @@ flowchart LR
   gate --> coordinator --> safety_release --> release
 ```
 
-Mandatory LLM tasks (reserved at intake): `treatment`, `safety_review`, `coordinator`, `safety_release`. Remedy tasks are added to the DAG when the gate fails (add-only, recorded in `dag.patches`), are funded through the same ledger, and are executed inline by the gate (`Task.external`).
+Mandatory LLM tasks (reserved at intake): `treatment`, `safety_review`, `coordinator`, `safety_release`. Remedy tasks are added to the DAG when the gate fails (add-only, recorded in `dag.patches`), are funded through the same ledger, and are executed inline by the gate (`Task.external`). `safety_release` always runs the rules on the final plan; its LLM call is skipped when `coordinator_diff` finds no clinical change (`release_review = "if_changed"`, D31).
 
 ## Modules (`evomdt/orchestration/`)
 
@@ -62,7 +63,7 @@ Mandatory LLM tasks (reserved at intake): `treatment`, `safety_review`, `coordin
 | `resources.py` | A6 | `RequestPacer`, `Deadline`, `ResourceMonitor` | Pacer moved from `run_paper_eval.py` |
 | `router.py` | A5 | `TierRouter`, `privacy_payload` | Tier table; Safety/Coordinator never downgraded |
 | `evidence.py` | A7 | `EvidenceEngine`, `EvidenceLedger`, `evidence_coverage` | Raw cosine and τ; MMR; need-gap and plan-gap rounds; rendered characters per consumer |
-| `safety.py` | A8 | `classify_intent`, `normalize_action`, `RuleSet`, `barrier1_constraints`, `build_verdict`, `apply_structured_guardrail`, `release_check` | Only give/conditional blockable; verdict bound to plan hash; carried agent blocks |
+| `safety.py` | A8 | `classify_intent`, `normalize_action`, `RuleSet`, `barrier1_constraints`, `build_verdict`, `apply_structured_guardrail`, `coordinator_diff`, `release_check` | Only give/conditional blockable; verdict bound to plan hash; carried agent blocks |
 | `gate.py` | A9 | `evaluate_gate`, `action_agreement`, `calibrated_confidence` | Conjunctive; thresholds by ratcheted risk level |
 | `calibration.py` | A9 | `fit_calibrator`, `select_threshold`, `clopper_pearson_upper` | Logistic/beta; Learn-then-Test |
 | `remediation.py` | A10 | `next_remedy`, `max_llm_calls` | Ladder from the blueprint listing |
@@ -76,4 +77,4 @@ Mandatory LLM tasks (reserved at intake): `treatment`, `safety_review`, `coordin
 
 ## Audit events
 
-`run_start`, `profile`, `score`, `team`, `plan_dag`, `admit`/`defer`, `sched_dispatch`/`sched_complete`/`sched_abandon`/`sched_task_failed`/`sched_defer`, `constraints`, `retrieval`, `route`, `egress`, `llm_attempt`, `estimate_violation`, `agent_output` (full specialist output), `safety_verdict`, `guardrail`, `support_check`, `gate`, `risk_escalation`, `remediation`, `budget_refused`, `reconsult_unexplained`, `handoff`, `fallback`, `release`. Each event carries `seq`, `ts`, `prev` and `hash`; `AuditLog.verify_events` detects any edit, reorder or deletion.
+`run_start`, `profile`, `score`, `team`, `plan_dag`, `admit`/`defer`, `sched_dispatch`/`sched_complete`/`sched_abandon`/`sched_task_failed`/`sched_defer`, `constraints`, `retrieval`, `route`, `egress`, `llm_attempt`, `estimate_violation`, `agent_output` (full specialist output), `safety_verdict`, `guardrail`, `support_check`, `gate`, `risk_escalation`, `remediation`, `budget_refused`, `reconsult_unexplained`, `handoff`, `release_review`, `fallback`, `release`. Each event carries `seq`, `ts`, `prev` and `hash`; `AuditLog.verify_events` detects any edit, reorder or deletion.

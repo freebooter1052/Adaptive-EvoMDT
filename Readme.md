@@ -169,10 +169,11 @@ python scripts/clinician_review.py export          # review sheets; then the rev
 python scripts/clinician_review.py apply           # records decisions; rejected rules and mutants are dropped
 python scripts/freeze.py write                      # refuses until the clinician review is complete; then tag, pre-register
 python scripts/run_adaptive_eval.py --arm Adaptive-L --split test --confirm-frozen   # once
-python scripts/analyse_adaptive.py                  # every table and figure from stored outputs and audit logs
+python scripts/replay_token_savings.py              # offline: release-review skip and evidence check on stored runs
+python scripts/analyse_adaptive.py                  # --split test by default; every table and figure from stored outputs and audit logs
 ```
 
-Arms: `B1-L` single call · `B3-L` original EvoMDT (frozen) · `B3-L+` with KB fix and compact handoff · `B2-L` plan-aware structured safety, fixed team · `Adaptive-L` Tier 2 only (the proposed system). Ablations: `--ablate no_selection|no_plan_aware|no_srb|no_rat|no_trc|no_plan_gap|no_compact`. `Adaptive-C` (Tier 1 cascade) and the `no_escalation`/`no_privacy` ablations exist in code but are out of scope: no local model is planned.
+Arms: `B1-L` single call · `B1-S` strong single call (same evidence and plan schema) · `MedAgents`, `MDAgents` external methods, re-implemented (`evomdt/baselines.py`) · `B3-L` original EvoMDT (frozen) · `B3-L+` with KB fix and compact handoff · `B2-L` plan-aware structured safety, fixed team · `Adaptive-L` Tier 2 only (the proposed system). Ablations: `--ablate no_selection|no_plan_aware|no_srb|no_rat|no_trc|no_plan_gap|no_compact|always_review`. `Adaptive-C` (Tier 1 cascade) and the `no_escalation`/`no_privacy` ablations exist in code but are out of scope: no local model is planned.
 
 The test split opens only with `--confirm-frozen` and a freeze manifest that matches the tree. Thresholds are never tuned on it.
 
@@ -181,6 +182,7 @@ The test split opens only with `--confirm-frozen` and a freeze manifest that mat
 ```
 evomdt/
   pipeline.py, consensus.py, prompts.py ...  original EvoMDT (baseline), extended behind config switches
+  baselines.py         comparison systems: strong single call, MedAgents, MDAgents
   llm.py               attempt-level accounting, max_tokens, response cache
   orchestration/       Adaptive EvoMDT: engine, profiling, scoring, selection, dag, scheduler, gateway, router,
                        evidence, safety, gate, calibration, remediation, handoff, release, audit, mock_backend
@@ -199,6 +201,8 @@ results/               paper_reproduction/ (baseline), adaptive/ (splits, mutati
 
 ## Limitations
 
+- The calibrated confidence model does not beat the lowest specialist confidence (AUROC 0.609 against 0.613). It is not claimed as a contribution.
+- Adaptive-L is not yet shown to use fewer tokens than the original EvoMDT; see `docs/adaptive/07_status_limitations_decisions.md`.
 - No clinician has reviewed the rules, red flags, the 108-item classification or the mutations yet. The freeze is blocked until they have (`scripts/clinician_review.py`).
 - Quality labels come from LLM judges compared with case-report plans, not physicians.
 - Four cancers, PMC-Patients case reports, LLM-extracted dossiers. No generalization claim.

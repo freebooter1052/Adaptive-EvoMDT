@@ -2,13 +2,17 @@
 
 Arms:
   B1-L        single call, no agents, no retrieval (cost floor)
+  B1-S        strong single call: same evidence and typed plan schema as the agents, all roles in one prompt, self-check
+  MedAgents   external: Tang et al., Findings of ACL 2024 (re-implementation, see evomdt/baselines.py)
+  MDAgents    external: Kim et al., NeurIPS 2024 (re-implementation)
   B3-L        original five-agent parallel EvoMDT, legacy guardrail, original KB (data/kb) - the frozen baseline
   B3-L+       B3-L with the KB fix (data/kb_v2) and the compact handoff
   B2-L        five agents in plan-aware order, structured safety, three barriers; no adaptivity
   Adaptive-L  adaptive orchestration, Tier 2 only
   Adaptive-C  adaptive orchestration with the Tier 1 cascade - refused unless the Tier 1 pilot recorded GO
 
-Ablations (from Adaptive-L/C): --ablate no_selection|no_plan_aware|no_srb|no_rat|no_trc|no_plan_gap|no_compact|no_escalation|no_privacy
+Ablations (from Adaptive-L/C): --ablate no_selection|no_plan_aware|no_srb|no_rat|no_trc|no_plan_gap|no_compact|no_escalation|no_privacy|
+                                       always_review
 
 Outputs: artifacts/adaptive/runs/<arm>[__<ablation>]/<case_id>.json and audit logs under .../audit/.
 Mutants (scripts/build_mutations.py) run with --mutants <file>; their outputs go to <arm>__mutants/.
@@ -33,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from evomdt.baselines import METHODS, BaselineSystem  # noqa: E402
 from evomdt.config import AppConfig, load_env_file  # noqa: E402
 from evomdt.evolution import initial_state  # noqa: E402
 from evomdt.io import iter_dataset_tasks  # noqa: E402
@@ -46,7 +51,7 @@ from evomdt.pipeline import EvoMDTSystem  # noqa: E402
 DATA = ROOT / "data" / "paper_eval"
 OUT = ROOT / "artifacts" / "adaptive" / "runs"
 FROZEN_STATE = ROOT / "artifacts" / "paper_eval" / "evolution_state.json"
-ARMS = ["B1-L", "B3-L", "B3-L+", "B2-L", "Adaptive-L", "Adaptive-C"]
+ARMS = ["B1-L", *METHODS, "B3-L", "B3-L+", "B2-L", "Adaptive-L", "Adaptive-C"]
 ABLATIONS = {
     "no_selection": {"team": "full"},
     "no_plan_aware": {"plan_aware": False},
@@ -57,6 +62,7 @@ ABLATIONS = {
     "no_compact": {"handoff": "full"},
     "no_escalation": {"cascade": False},
     "no_privacy": {"privacy_mode": False},
+    "always_review": {"release_review": "always"},
 }
 LOGGER = logging.getLogger("run_adaptive_eval")
 
@@ -71,10 +77,17 @@ def arm_config(base: AppConfig, arm: str, ablation: str | None, out_dir: Path) -
         return config
     config.retrieval.kb_dir = "data/kb_v2"
     config.evidence.kb_dir = "data/kb_v2"
+    if arm in METHODS:
+        o.mode = "fixed"  # Not used: these arms have their own runner, without our guardrail or gate.
+        for entry in config.llm_registry.values():
+            entry.sdk_max_retries = 0  # Every HTTP request becomes a recorded attempt.
+            entry.timeout = entry.timeout or 600.0
+        return config
     if arm == "B3-L+":
         o.mode, o.guardrail, o.handoff = "fixed", "legacy_string", "compact"
         return config
     o.mode, o.guardrail, o.handoff = "adaptive", "structured", "compact"
+    o.release_review = "always" if arm == "B2-L" else "if_changed"
     for entry in config.llm_registry.values():
         entry.sdk_max_retries = 0  # Every HTTP request becomes a recorded attempt.
         entry.timeout = entry.timeout or 600.0
@@ -114,6 +127,14 @@ def load_cases(split: str, files: list[str] | None, mutants: str | None) -> list
             if case.case_id in wanted_set:
                 pool[case.case_id] = case
     return [pool[i] for i in wanted if i in pool]
+
+
+def group_by_hidden_sources(cases: list[CaseDossier], mutant_meta: dict[str, dict]) -> dict[tuple[str, ...], list[CaseDossier]]:
+    groups: dict[tuple[str, ...], list[CaseDossier]] = {}
+    for case in cases:
+        hidden = tuple(sorted(mutant_meta.get(case.case_id, {}).get("kb_disable_source_types") or []))
+        groups.setdefault(hidden, []).append(case)
+    return groups
 
 
 def check_test_split_allowed(args) -> None:
@@ -183,7 +204,8 @@ async def run_arm(args) -> int:
         from evomdt.retrieval import KnowledgeBase
 
         knowledge_base = KnowledgeBase(config.retrieval)
-    fixed = EvoMDTSystem(config, provider_factory=factory, knowledge_base=knowledge_base) if config.orchestration.mode == "fixed" else None
+    fixed = EvoMDTSystem(config, provider_factory=factory, knowledge_base=knowledge_base) if config.orchestration.mode == "fixed" and arm not in METHODS else None
+    comparison = BaselineSystem(config, factory, knowledge_base) if arm in METHODS else None
     adaptive = AdaptiveEvoMDT(config, provider_factory=factory, knowledge_base=knowledge_base) if config.orchestration.mode == "adaptive" else None
     gate = asyncio.Semaphore(args.concurrency)
     failures: dict[str, str] = {}
@@ -192,9 +214,6 @@ async def run_arm(args) -> int:
     async def one(case: CaseDossier) -> None:
         async with gate:
             meta = mutant_meta.get(case.case_id, {})
-            if knowledge_base is not None and meta.get("kb_disable_source_types"):
-                knowledge_base.disabled[:] = False
-                knowledge_base.disable(source_types=set(meta["kb_disable_source_types"]))
             try:
                 t0 = time.perf_counter()
                 if arm == "B1-L":
@@ -203,6 +222,8 @@ async def run_arm(args) -> int:
                     client = factory(config.tier2_key).client
                     payload = await run_single(case, config.llm_for(config.tier2_key).model_name, client)
                     payload["kind"] = "single"
+                elif comparison is not None:
+                    payload = await comparison.run_case(case, arm)
                 elif fixed is not None:
                     result = await fixed.run_case(case, persist=False, state=state)
                     payload = json.loads(result.model_dump_json())
@@ -218,7 +239,14 @@ async def run_arm(args) -> int:
                 failures[case.case_id] = f"{type(exc).__name__}: {str(exc)[:300]}"
                 LOGGER.warning("%s failed: %s", case.case_id, failures[case.case_id])
 
-    await asyncio.gather(*(one(c) for c in pending))
+    # Cases that hide a source class (M2) share one knowledge base with the rest, so they run as their own group.
+    # Hiding it per case left it hidden for every M1 and control case that followed.
+    for hidden, group in group_by_hidden_sources(pending, mutant_meta).items():
+        if knowledge_base is not None:
+            knowledge_base.disabled[:] = False
+            if hidden:
+                knowledge_base.disable(source_types=set(hidden))
+        await asyncio.gather(*(one(c) for c in group))
     failure_path = out_dir / "failures.json"
     existing = json.loads(failure_path.read_text(encoding="utf-8")) if failure_path.exists() else {}
     existing = {k: v for k, v in existing.items() if not (out_dir / f"{k}.json").exists()}
@@ -245,6 +273,8 @@ def main() -> int:
     parser.add_argument("--mock-chaos", type=float, default=0.0)
     parser.add_argument("--out", default=str(OUT))
     args = parser.parse_args()
+    if args.ablate and not args.arm.startswith("Adaptive"):
+        parser.error("--ablate applies to the Adaptive arms only")
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     load_env_file(ROOT / ".env")
     check_test_split_allowed(args)

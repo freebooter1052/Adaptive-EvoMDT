@@ -70,11 +70,11 @@ def review_sandbox(tmp_path, monkeypatch):
 
 
 def fill(path: Path, decision_for=lambda row: "approve") -> None:
-    with path.open(encoding="utf-8") as handle:
+    with path.open(encoding="utf-8-sig") as handle:
         rows = list(csv.DictReader(handle))
     for row in rows:
         row.update(decision=decision_for(row), reviewer="Dr Test", date="2026-11-20")
-    with path.open("w", newline="", encoding="utf-8") as handle:
+    with path.open("w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)

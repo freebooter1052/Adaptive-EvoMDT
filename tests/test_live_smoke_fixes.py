@@ -58,7 +58,7 @@ def test_release_review_additions_do_not_need_a_second_review(tmp_path):
         safety_actions=[{"action": "Start R-CHOP every 21 days for 6 cycles", "intent": "give"}, {"action": "Monitor CBC before each cycle", "intent": "monitor"}],
         release_required=[{"action": "Check echocardiogram (LVEF) before the first doxorubicin dose", "intent": "test", "priority": 1}],
     )
-    engine, server = system(adaptive_config(base, tmp_path), tmp_path, scenario)
+    engine, server = system(adaptive_config(base, tmp_path, release_review="always"), tmp_path, scenario)
     outcome = asyncio.run(engine.run_case(lymphoma_case(case_id="mock-derived")))
     events = AuditLog.load(outcome.audit_path)
     assert server.calls_by_role["safety_release"] == 1

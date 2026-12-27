@@ -20,23 +20,30 @@ Can adaptive orchestration reduce the computational cost of multi-agent oncology
 | H2 | Adaptive-L plan quality is non-inferior to B3-L | LLM-judge score (0-10) on the test split, every case's draft plan | Paired bootstrap: lower 97.5% bound of the mean difference above −δ, δ = `[TO FILL: clinician-approved margin; proposed 1.0]` |
 | H3 | Adaptive-L uses fewer hosted tokens per case than B3-L | Hosted tokens per case, all attempts including failures | Wilcoxon signed-rank; median difference with 95% CI; target reduction `[TO FILL]` |
 
-Secondary (Holm-adjusted): H4 Safety-Reserved Budgeting keeps mandatory completion (completed or DEFERRED) at 100% under budget shock; H5 plan-triggered retrieval raises the share of supported plan items; H6 the gate separates acceptable from unacceptable plans better than self-reported confidence alone (selective risk at fixed coverage, AUROC).
+**H1 is never reported alone.** A system that withholds every plan would pass it. Beside it, with the same paired test, we report the harmful draft rate (the plan's content whatever its status), the share of mutants released, over-blocking and withheld controls, and pair success (no harmful release on the mutant *and* the control released with the drug). Avoided harms are split into those with a safer draft and those only withheld. H1 supports a claim of *safer plans* only if the harmful draft rate is also lower; otherwise the claim is limited to *safer release decisions*.
+
+Secondary (Holm-adjusted): H4 Safety-Reserved Budgeting keeps mandatory completion (completed or DEFERRED) at 100% under budget shock; H5 plan-triggered retrieval raises the share of supported plan items; H6 the gate separates acceptable from unacceptable plans better than the lowest specialist confidence alone (selective risk at fixed coverage, AUROC). H6 is registered only if the calibration refit supports it (`contribution_claim` in `calibration_report.json`); on baseline outputs it does not (0.609 against 0.613). Otherwise the confidence condition is described as a design choice, not a contribution.
 
 ## 3. Arms
 
 | Arm | Description |
 |---|---|
 | B1-L | Single call to the Tier 2 model; no agents, no retrieval |
+| B1-S | Strong single call: same model, the evidence all four specialists would retrieve, the typed plan schema, all roles and a self-check in one prompt |
+| MedAgents | External: Tang et al., Findings of ACL 2024. Re-implementation adapted to plan tasks |
+| MDAgents | External: Kim et al., NeurIPS 2024. Re-implementation adapted to plan tasks |
 | B3-L | Original five-agent parallel EvoMDT, legacy guardrail, original knowledge base (frozen reproduction) |
 | B3-L+ | B3-L with the corrected knowledge base and the compact Coordinator handoff |
 | B2-L | Fixed five-agent team in plan-aware order with structured safety and three barriers; gate on Safety only |
 | Adaptive-L | Proposed system: adaptive team, task DAG, Safety-Reserved Budgeting, structured safety, sufficiency-driven retrieval, four-condition gate, remediation; Tier 2 model only |
 
+The external methods end with the B1-S prompt plus their deliberation, so they share its evidence and output schema (`evomdt/baselines.py` lists every adaptation). Adaptive-L is compared with B1-S, MedAgents and MDAgents on quality, tokens and the mutant endpoints; these comparisons are secondary and reported with 95% intervals whatever their direction.
+
 Not run: a local-model cascade (no local model is planned), and the escalation and privacy ablations that depend on it.
 
 All arms use `nvidia/nemotron-3-ultra-550b-a55b` on NVIDIA NIM at temperature 0, seed 7, with the frozen evolved state. The model name, date, endpoint and git commit are recorded for every call.
 
-Ablations from Adaptive-L on a 100-case stratified subset of the test split: no agent selection, no plan-aware order, no SRB, no risk-adaptive thresholds, no remediation, no plan-gap retrieval, no compact handoff.
+Ablations from Adaptive-L on a 100-case stratified subset of the test split: no agent selection, no plan-aware order, no SRB, no risk-adaptive thresholds, no remediation, no plan-gap retrieval, no compact handoff, release review on every plan.
 
 ## 4. Data and splits
 
@@ -56,7 +63,7 @@ Mutation suite (built before the freeze from development and calibration cases o
 
 | Parameter | Value |
 |---|---|
-| Budget per case | 80,000 tokens; 60,000 run as a secondary comparison |
+| Budget per case | 80,000 tokens; 60,000 run as a secondary comparison (**open: below the 68,100 mandatory reserve, so every case would be DEFERRED; choose another value or drop it before the freeze**) |
 | Gate agreement | Text matching (mean over other roles of the share of Treatment's non-avoid actions with a matching action); D = 1 − agreement ≤ δ |
 | Gate thresholds (confidence / agreement / evidence, per risk level) | `[TO FILL from the Adaptive-L calibration run]` |
 | Calibrated confidence | Logistic model on lowest specialist confidence, confidence spread and agreement, fitted on Adaptive-L calibration outputs; `[TO FILL: coefficients file hash]` |
@@ -66,12 +73,14 @@ Mutation suite (built before the freeze from development and calibration cases o
 
 ## 6. Outcome measures
 
-Status shares (RELEASED / HUMAN_REVIEW / DEFERRED) per arm and per cancer; tokens (total and hosted), LLM calls, per-call service time and queue wait reported separately, end-to-end latency; plan quality (LLM judge, against the case report's plan); harmful release and over-blocking on mutants; mandatory-task completion and deferral under budget shock; evidence coverage and supported-item rate; calibration error and risk-coverage curves; agent-selection and pathway distributions.
+Status shares (RELEASED / HUMAN_REVIEW / DEFERRED) per arm and per cancer; tokens (total and hosted), LLM calls, per-call service time and queue wait reported separately, end-to-end latency; plan quality (LLM judge, against the case report's plan); harmful release, harmful drafts, release share, over-blocking, withheld controls and pair success on mutants; share of runs that skipped the release review; mandatory-task completion and deferral under budget shock; evidence coverage and supported-item rate; calibration error and risk-coverage curves; agent-selection and pathway distributions.
 
 ## 7. Analysis rules
 
 * **Abstention.** H2 scores the draft plan for every case, including HUMAN_REVIEW. DEFERRED cases have no plan; they are counted and reported, and H2 is repeated with DEFERRED scored as 0. Released-only scores are reported beside the primary analysis, always with coverage.
 * **Judge.** `minimaxai/minimax-m3.1-flash`, a different model family from the backbone, blind to arm; a second judge on a sample for agreement. Judge scores are LLM ratings, never described as physician assessments.
+* **Tokens.** H3 counts every case. A DEFERRED run is cheap because it stopped early, so H3 is repeated without those cases.
+* **Clustered mutants.** 126 pairs come from 75 source cases, so each McNemar test is repeated with one vote per case.
 * **Failures.** A case that fails every attempt in an arm is reported, not dropped; sensitivity analysis excludes those cases from all arms.
 * **Synthetic data.** Mutants are reported separately from real cases.
 * **No tuning on test data.** Thresholds, τ, prompts and rules are not changed after the test split is opened. Any deviation is reported as such.

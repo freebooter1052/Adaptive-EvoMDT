@@ -43,6 +43,8 @@ COORDINATOR_STRUCTURED_SCHEMA = (
     "final_plan items must contain action, intent, concepts, condition, owner_role, rationale, priority, citations. "
     f"intent is exactly one of: {INTENTS_TEXT}. owner_role is one of diagnostic, treatment, safety, monitoring, coordinator. "
     "Keep every required safety action and every prohibition from the handoff. Never re-introduce a blocked concept. "
+    "When you keep a handoff action, copy its action, intent and condition word for word; change the wording only when "
+    "the clinical content must change, and say why in the rationale. "
     "conflicts items contain action, recommenders, objectors, severity, conflict_type, outcome, rationale. "
     "final_confidence is 0.0-1.0. Citations are objects {\"evidence_id\": \"<ID>\"} naming supplied evidence only. "
     "Do not include markdown fences."
@@ -54,6 +56,12 @@ SAFETY_REVIEW_TASK = (
     "Block an action only for a real contraindication or an unacceptable risk in this patient, and cite the evidence. "
     "Missing organ function or performance status is unknown, never normal: require a verify_first action rather "
     "than assuming it is safe. Do not remove or block protective actions."
+)
+
+TEAM_ACTIONS_TASK = (
+    "Other agents also proposed the actions listed under 'Actions from other agents'. The Coordinator may merge them "
+    "into the final plan, so review them by the same rules and block any give or conditional action among them that is "
+    "unsafe for this patient, using its action_id."
 )
 
 RELEASE_REVIEW_TASK = (
@@ -134,10 +142,29 @@ def reconsult_context(point: str, own_position: str, other_positions: list[dict[
 SUPPORT_CHECK_SYSTEM = (
     "You check whether evidence supports clinical plan actions. For each pair, answer supported (the text directly "
     "supports this action for this kind of patient), partial (related but not specific, or only part of the action), "
-    "or unsupported. Judge only from the supplied text. Return JSON only: {\"judgements\": [{\"action_id\": ..., "
-    "\"evidence_id\": ..., \"verdict\": \"supported|partial|unsupported\", \"note\": \"short reason\"}]}."
+    "or unsupported. Judge only from the supplied text. Give no reasons or notes. Return JSON only: {\"judgements\": "
+    "{\"<action_id>\": {\"<evidence_id>\": \"supported|partial|unsupported\"}}}."
 )
 
 
 def support_check_prompt(pairs: list[dict[str, str]]) -> str:
-    return "Judge each action-evidence pair:\n" + json.dumps(pairs, ensure_ascii=False, indent=1)
+    """Each action and each evidence text is sent once, however many pairs it appears in."""
+    actions: dict[str, dict[str, Any]] = {}
+    evidence: dict[str, str] = {}
+    for pair in pairs:
+        entry = actions.setdefault(pair["action_id"], {"action": pair["action"], "evidence_ids": []})
+        entry["evidence_ids"].append(pair["evidence_id"])
+        evidence[pair["evidence_id"]] = f"({pair['source_type']}) {pair['evidence']}"
+    return "Judge each action against each of its evidence_ids:\n" + json.dumps({"actions": actions, "evidence": evidence}, ensure_ascii=False)
+
+
+def parse_support_judgements(payload: Any) -> list[tuple[str, str, str]]:
+    """(action_id, evidence_id, verdict) triples. The caller drops pairs it did not ask about."""
+    judgements = payload.get("judgements") if isinstance(payload, dict) else None
+    if not isinstance(judgements, dict):
+        raise ValueError("support check reply has no judgements object")
+    return [
+        (str(action_id), str(evidence_id), str(verdict).strip().lower())
+        for action_id, verdicts in judgements.items() if isinstance(verdicts, dict)
+        for evidence_id, verdict in verdicts.items()
+    ]

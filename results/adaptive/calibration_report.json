@@ -12,7 +12,7 @@
  "auroc_agreement_only": 0.6288,
  "agreement_method": "text",
  "diagnostic_a9_concept_agreement": {
-  "auroc_concept_agreement_only": 0.4877,
+  "auroc_concept_agreement_only": 0.4744,
   "auroc_crossfitted_three_signal_concept_agreement": 0.541,
   "note": "Diagnostic only. The gate uses text agreement (pre-registration decision of 2026-11-08)."
  },
@@ -20,6 +20,10 @@
   -0.1057,
   0.0962
  ],
+ "contribution_claim": {
+  "supported": false,
+  "statement": "No evidence that the calibrated model beats the lowest specialist confidence alone. Do not claim it as a contribution."
+ },
  "ece_in_sample": 0.0767,
  "coefficients": {
   "lowest_confidence": -0.1481,
