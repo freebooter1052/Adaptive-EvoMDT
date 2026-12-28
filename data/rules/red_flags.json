@@ -1,0 +1,15 @@
+{
+ "version": 1,
+ "source": "Adaptive EvoMDT blueprint A2, prototype red-flag list. An oncologist should own this list.",
+ "review": {"status": "pending clinician review"},
+ "flags": {
+  "pregnancy_or_lactation": ["pregnancy", "lactation"],
+  "severe_allergy_or_anaphylaxis": ["severe_allergy"],
+  "organ_failure": ["child_pugh_c", "decompensated_cirrhosis", "dialysis", "heart_failure", "severe_heart_failure"],
+  "ecog_3_or_4": ["ecog_3_4"],
+  "oncologic_emergency": ["cord_compression", "tumor_lysis", "svc_syndrome", "febrile_neutropenia"],
+  "transplant_or_immunosuppression": ["transplant_or_immunosuppression"]
+ },
+ "age_under": 18,
+ "age_at_least": 80
+}

@@ -14,3 +14,8 @@ artifacts/
 data/*
 !data/MANIFEST.md
 !data/samples/
+# Sourced safety rules and the concept lexicon are versioned: every rule must be traceable.
+!data/rules/
+
+# Hypothesis example database (local)
+.hypothesis/

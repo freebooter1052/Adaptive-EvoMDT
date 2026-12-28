@@ -89,13 +89,22 @@ def save_state(config: AppConfig, state: EvolutionState) -> Path:
 
 
 def apply_feedback(config: AppConfig, state: EvolutionState, evaluation: EvaluationResult) -> EvolutionState:
-    if not config.evolution.enabled or not evaluation.feedback_tags:
+    """Evolve role weights, prompt refinements and retrieval depth from evaluation feedback.
+
+    Guards (blueprint A11, invariant I12): a frozen state never changes; roles in ``protected_roles`` (always
+    Safety in adaptive mode) keep their weight. Safety rules and gate thresholds live outside the evolution state,
+    so evolution cannot reach them. ``update_rule = "bidirectional"`` also decays weights back toward their
+    configured value for roles no gap tag named (finding F18); "legacy" reproduces the baseline.
+    """
+    if not config.evolution.enabled or config.evolution.frozen or not evaluation.feedback_tags:
         return state
 
     updated = state.model_copy(deep=True)
     weight_updates: dict[SpecialistRoleName, float] = {}
     prompt_updates: dict[RoleName, list[str]] = {}
     retrieval_updates: dict[SpecialistRoleName, int] = {}
+    protected = set(config.evolution.protected_roles)
+    named: set[str] = set()
 
     for tag in evaluation.feedback_tags:
         for role in RETRIEVAL_UPDATE_RULES.get(tag, ()):
@@ -106,6 +115,9 @@ def apply_feedback(config: AppConfig, state: EvolutionState, evaluation: Evaluat
                 retrieval_updates[role] = widened
 
         for role, factor in WEIGHT_UPDATE_RULES.get(tag, {}).items():
+            named.add(role)
+            if role in protected:
+                continue
             delta = round(config.evolution.weight_step * factor, 4)
             current = updated.role_weights[role]
             baseline = config.agents.roles[role].weight
@@ -121,6 +133,17 @@ def apply_feedback(config: AppConfig, state: EvolutionState, evaluation: Evaluat
             if tag not in prompts:
                 prompts.append(tag)
                 prompt_updates.setdefault(role, []).append(tag)
+
+    if config.evolution.update_rule == "bidirectional":
+        for role in SPECIALIST_ROLES:
+            if role in named or role in protected:
+                continue
+            baseline = config.agents.roles[role].weight
+            current = updated.role_weights[role]
+            decayed = round(current + config.evolution.decay * (baseline - current), 4)
+            if decayed != current:
+                updated.role_weights[role] = decayed
+                weight_updates[role] = decayed
 
     updated.history.append(
         EvolutionEvent(

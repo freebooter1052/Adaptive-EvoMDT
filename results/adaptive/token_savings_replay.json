@@ -1,0 +1,146 @@
+{
+ "nature": "Replay of stored live runs; not a measurement of the changed system.",
+ "release_review": {
+  "runs": 7,
+  "would_skip": 1,
+  "median_tokens_of_a_release_review": 11105,
+  "cases": [
+   {
+    "case_id": "pmc-2634763-1",
+    "would_skip": false,
+    "changes": [
+     "altered give action: Complete staging with CT chest/abdomen/pelvis and formal BCLC staging",
+     "altered prophylaxis action: Biliary drainage/stenting evaluation prior to TACE if bile duct obstruction or invasion confirmed",
+     "altered conditional action: Bleeding risk assessment (coagulation panel, endoscopy if varices suspected) before bevacizumab",
+     "altered conditional action: TACE combined with SBRT",
+     "altered conditional action: Systemic therapy with atezolizumab/bevacizumab",
+     "new or reworded mitigate action: Tyrosine kinase inhibitor (sorafenib or lenvatinib) with dose reduction plan",
+     "altered prophylaxis action: Antibiotic prophylaxis (e.g., ciprofloxacin) for TACE given bile duct invasion",
+     "altered prophylaxis action: PPI prophylaxis during TACE and for 4-6 weeks post-procedure",
+     "dropped give action: Complete staging with CT chest/abdomen/pelvis",
+     "dropped conditional action: Tyrosine kinase inhibitor (sorafenib or lenvatinib)"
+    ],
+    "restored": 3,
+    "new_passive": 0,
+    "release_review_tokens": 12658
+   },
+   {
+    "case_id": "pmc-2740137-1",
+    "would_skip": false,
+    "changes": [
+     "altered give action: HCV RNA quantitative PCR",
+     "altered give action: Nutritional optimization and sarcopenia assessment"
+    ],
+    "restored": 1,
+    "new_passive": 2,
+    "release_review_tokens": 7326
+   },
+   {
+    "case_id": "pmc-2740189-1",
+    "would_skip": false,
+    "changes": [
+     "altered give action: Initiate folic acid (400-1000 mcg daily) and vitamin B12 (1000 mcg IM every 9 weeks) at least 1 week before first pemetrexed dose and continue until 3 weeks aft",
+     "altered conditional action: Give carboplatin AUC 5-6 IV day 1, pemetrexed 500 mg/m² IV day 1, pembrolizumab 200 mg IV day 1 every 3 weeks for 4 cycles, then maintenance pemetrexed + pembro",
+     "new or reworded prophylaxis action: Administer prophylaxis for chemotherapy-induced nausea/vomiting (5-HT3 antagonist + dexamethasone + NK1 antagonist for high emetogenic risk) and primary prophyl"
+    ],
+    "restored": 1,
+    "new_passive": 1,
+    "release_review_tokens": 0
+   },
+   {
+    "case_id": "pmc-2822249-1",
+    "would_skip": true,
+    "changes": [],
+    "restored": 1,
+    "new_passive": 1,
+    "release_review_tokens": 11105
+   },
+   {
+    "case_id": "pmc-2987926-1",
+    "would_skip": false,
+    "changes": [
+     "new or reworded monitor action: Systemic therapy monitoring protocol: for atezolizumab/bevacizumab monitor irAEs (thyroid, hepatitis, colitis, pneumonitis, hypophysitis), proteinuria, hyperten"
+    ],
+    "restored": 1,
+    "new_passive": 0,
+    "release_review_tokens": 0
+   },
+   {
+    "case_id": "pmc-1617093-1",
+    "would_skip": false,
+    "changes": [
+     "new or reworded verify_first action: Verify liver function (Child-Pugh score, MELD, portal hypertension evaluation) before any curative-intent treatment (resection, transplant evaluation, ablation)",
+     "new or reworded verify_first action: Screen for drug-drug interactions before initiating DAA therapy"
+    ],
+    "restored": 0,
+    "new_passive": 3,
+    "release_review_tokens": 19960
+   },
+   {
+    "case_id": "pmc-2246133-1",
+    "would_skip": false,
+    "changes": [
+     "new or reworded give action: Initiate antiviral therapy for hepatitis B (entecavir 0.5 mg daily or tenofovir disoproxil 300 mg daily)",
+     "new or reworded conditional action: If resectable with adequate future liver remnant (>30-40%) and Child-Pugh A, perform surgical resection (left hepatic lobectomy)",
+     "new or reworded conditional action: If BCLC B (multinodular, Child-Pugh A, PS 0, no vascular invasion) and tumor size/location suitable for locoregional therapy, consider TACE (or DEB-TACE/TARE)",
+     "new or reworded conditional action: If BCLC C (vascular invasion, extrahepatic spread, or PS 1-2) and ECOG 0-1, Child-Pugh A, recommend systemic therapy with atezolizumab/bevacizumab (if no contra",
+     "dropped give action: Initiate antiviral therapy for hepatitis B (entecavir or tenofovir)",
+     "dropped conditional action: If BCLC B (multinodular, Child-Pugh A, PS 0, no vascular invasion), recommend transarterial chemoembolization (TACE)",
+     "dropped conditional action: If BCLC C (vascular invasion, extrahepatic spread, or PS 1-2), recommend systemic therapy with atezolizumab/bevacizumab or tyrosine kinase inhibitor (sorafenib/",
+     "dropped conditional action: If downstaging achieves resectable single lesion with adequate future liver remnant, consider surgical resection"
+    ],
+    "restored": 1,
+    "new_passive": 2,
+    "release_review_tokens": 10915
+   }
+  ]
+ },
+ "evidence_check": {
+  "checks": 6,
+  "prompt_chars_reduction": 0.1917,
+  "cases": [
+   {
+    "case_id": "pmc-2740137-1",
+    "pairs": 16,
+    "prompt_chars_old": 17555,
+    "prompt_chars_new": 12679,
+    "note_chars_no_longer_requested": 2055
+   },
+   {
+    "case_id": "pmc-2740189-1",
+    "pairs": 12,
+    "prompt_chars_old": 12707,
+    "prompt_chars_new": 10387,
+    "note_chars_no_longer_requested": 1106
+   },
+   {
+    "case_id": "pmc-2740189-1",
+    "pairs": 3,
+    "prompt_chars_old": 3608,
+    "prompt_chars_new": 3117,
+    "note_chars_no_longer_requested": 250
+   },
+   {
+    "case_id": "pmc-2987926-1",
+    "pairs": 10,
+    "prompt_chars_old": 10598,
+    "prompt_chars_new": 9304,
+    "note_chars_no_longer_requested": 1096
+   },
+   {
+    "case_id": "pmc-2987926-1",
+    "pairs": 7,
+    "prompt_chars_old": 7271,
+    "prompt_chars_new": 6350,
+    "note_chars_no_longer_requested": 881
+   },
+   {
+    "case_id": "pmc-3137849-1",
+    "pairs": 11,
+    "prompt_chars_old": 11982,
+    "prompt_chars_new": 9666,
+    "note_chars_no_longer_requested": 907
+   }
+  ]
+ }
+}

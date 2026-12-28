@@ -20,7 +20,27 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--input", help="Path to a case JSON or benchmark JSONL file.")
     parser.add_argument("--run-id", help="Run identifier for inspect-run.")
     parser.add_argument("--output", help="Optional output path for results.")
+    parser.add_argument(
+        "--mode",
+        choices=["fixed", "adaptive"],
+        help="Override orchestration.mode. 'fixed' is the original EvoMDT pipeline; 'adaptive' is Adaptive EvoMDT.",
+    )
     return parser
+
+
+async def run_adaptive_case(config: AppConfig, args: argparse.Namespace) -> None:
+    from evomdt.evolution import load_state
+    from evomdt.io import load_case
+    from evomdt.orchestration.engine import AdaptiveEvoMDT
+
+    if "safety" not in config.evolution.protected_roles:
+        config.evolution.protected_roles.append("safety")
+    system = AdaptiveEvoMDT(config)
+    outcome = await system.run_case(load_case(args.input), state=load_state(config))
+    if args.output:
+        Path(args.output).write_text(outcome.model_dump_json(indent=2), encoding="utf-8")
+    print(outcome.response_text)
+    print(f"\nStatus: {outcome.status}\nAudit log: {outcome.audit_path}\nAudit head: {outcome.audit_head}")
 
 
 async def async_main() -> None:
@@ -30,7 +50,16 @@ async def async_main() -> None:
     if not config_path.exists():
         parser.error(f"Config file not found: {config_path}")
     config = AppConfig.load(config_path)
+    if args.mode:
+        config.orchestration.mode = args.mode
     configure_logging(config)
+
+    if args.command == "run-case" and config.orchestration.mode == "adaptive":
+        if not args.input:
+            parser.error("--input is required for run-case")
+        await run_adaptive_case(config, args)
+        return
+
     system = EvoMDTSystem(config)
 
     if args.command == "run-case":

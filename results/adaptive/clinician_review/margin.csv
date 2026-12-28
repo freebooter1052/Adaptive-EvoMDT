@@ -1,0 +1,2 @@
+parameter,proposed,meaning,approved_value,decision,reviewer,date,comment
+non_inferiority_margin_delta,1.0,judge score points (0-10 scale); H2 passes if the lower 97.5% bound of the paired difference is above -delta,,,,,

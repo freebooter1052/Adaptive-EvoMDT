@@ -1,0 +1,11 @@
+{
+ "seed": 7,
+ "held_out_rule_ids": [
+  "label_bleomycin_ci_hypersensitivity",
+  "label_capecitabine_ci_hypersensitivity",
+  "label_carboplatin_ci_marrow_bleeding",
+  "label_docetaxel_ci_hypersensitivity",
+  "label_doxorubicin_ci_cardiac",
+  "label_paclitaxel_ci_hypersensitivity"
+ ]
+}

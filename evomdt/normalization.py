@@ -211,6 +211,24 @@ def _coerce_supporting_facts(value: Any) -> list[dict[str, Any]]:
     )
 
 
+INTENT_VALUES = {"give", "conditional", "avoid", "hold", "verify_first", "monitor", "test", "prophylaxis", "mitigate"}
+
+
+def _structured_fields(item: dict[str, Any]) -> dict[str, Any]:
+    """Adaptive-path fields, kept only when the agent supplied them. Validation happens in orchestration.safety."""
+    fields: dict[str, Any] = {}
+    intent = _stringify(item.get("intent")).lower().replace("-", "_").replace(" ", "_")
+    if intent:
+        fields["intent"] = intent if intent in INTENT_VALUES else ("give" if intent in {"recommend", "administer"} else None)
+    concepts = item.get("concepts")
+    if concepts:
+        fields["concepts"] = _coerce_string_list(concepts)
+    condition = _stringify(item.get("condition"))
+    if condition and condition.lower() not in {"none", "null", "n/a"}:
+        fields["condition"] = condition
+    return {key: value for key, value in fields.items() if value is not None}
+
+
 def _coerce_candidate_actions(value: Any) -> list[dict[str, Any]]:
     actions: list[dict[str, Any]] = []
     for item in _coerce_list(value):
@@ -225,6 +243,7 @@ def _coerce_candidate_actions(value: Any) -> list[dict[str, Any]]:
                     "rationale": _stringify(item.get("rationale") or item.get("reason") or item.get("justification")),
                     "priority": _coerce_priority(item.get("priority")),
                     "citations": _coerce_citations(item.get("citations")),
+                    **_structured_fields(item),
                 }
             )
             continue
@@ -291,6 +310,7 @@ def _coerce_plan_items(value: Any) -> list[dict[str, Any]]:
                     "priority": _coerce_priority(item.get("priority")),
                     "score": _coerce_confidence(item.get("score") or item.get("confidence") or 0.5),
                     "citations": _coerce_citations(item.get("citations")),
+                    **_structured_fields(item),
                 }
             )
             continue
@@ -352,7 +372,7 @@ def normalize_agent_output_payload(payload: Any, role: SpecialistRoleName) -> di
     if not summary and candidate_actions:
         summary = candidate_actions[0]["action"]
 
-    return {
+    normalized = {
         "role": role,
         "summary": summary or f"Normalized {role} output.",
         "structured_findings": _coerce_string_list(raw.get("structured_findings")),
@@ -362,6 +382,29 @@ def normalize_agent_output_payload(payload: Any, role: SpecialistRoleName) -> di
         "supporting_facts": _coerce_supporting_facts(raw.get("supporting_facts")),
         "answer_candidate": _stringify(raw.get("answer_candidate") or raw.get("answer")),
     }
+    if raw.get("safety_blocks"):
+        normalized["safety_blocks"] = _coerce_safety_blocks(raw.get("safety_blocks"))
+    if raw.get("required_actions"):
+        normalized["required_actions"] = _coerce_candidate_actions(raw.get("required_actions"))
+    return normalized
+
+
+def _coerce_safety_blocks(value: Any) -> list[dict[str, Any]]:
+    blocks: list[dict[str, Any]] = []
+    for item in _coerce_list(value):
+        if not isinstance(item, dict):
+            continue
+        severity = _coerce_severity(item.get("severity"))
+        blocks.append(
+            {
+                "concepts": _coerce_string_list(item.get("concepts")),
+                "action_ids": _coerce_string_list(item.get("action_ids") or item.get("action_id")),
+                "severity": severity if severity in {"absolute", "major"} else "major",
+                "reason": _stringify(item.get("reason") or item.get("rationale") or item.get("concern")),
+                "citations": _coerce_citations(item.get("citations")),
+            }
+        )
+    return blocks
 
 
 def normalize_coordinator_output_payload(payload: Any, case: CaseDossier) -> dict[str, Any]:

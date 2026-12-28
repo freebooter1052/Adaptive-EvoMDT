@@ -376,16 +376,28 @@ def build_system_prompt(
     return "\n\n".join(parts)
 
 
-def build_user_prompt(case: CaseDossier, role: SpecialistRoleName, evidence_text: str | None = None) -> str:
+def build_user_prompt(
+    case: CaseDossier,
+    role: SpecialistRoleName,
+    evidence_text: str | None = None,
+    *,
+    peer_context: str | None = None,
+    case_payload: dict[str, object] | None = None,
+) -> str:
+    """``peer_context`` carries upstream outputs (Treatment's action list for plan-aware Safety and Monitoring,
+    finding F1). ``case_payload`` replaces the dossier, for privacy-mode Tier 2 calls. Both default to the
+    baseline prompt."""
     profile = prompt_profile_for(case)
     contract_text = output_contract_instructions(case)
-    prompt_payload = case_prompt_payload(case)
+    prompt_payload = case_payload if case_payload is not None else case_prompt_payload(case)
     source_line = (
         f"Work from this {profile.dossier_label} and the retrieved evidence below."
         if evidence_text is not None
         else f"Work only from this {profile.dossier_label}."
     )
     prompt = f"Role: {role}\n{source_line}\n\n{json.dumps(prompt_payload, indent=2, ensure_ascii=False)}"
+    if peer_context is not None:
+        prompt = f"{prompt}\n\n{peer_context}"
     if evidence_text is not None:
         prompt = f"{prompt}\n\nRetrieved evidence:\n{evidence_text or '(none retrieved)'}"
     if not contract_text:
@@ -410,6 +422,19 @@ def build_coordinator_system_prompt(
     return "\n\n".join(parts)
 
 
+ADAPTIVE_OUTPUT_FIELDS = {"safety_blocks", "required_actions"}
+ADAPTIVE_ACTION_FIELDS = {"intent", "concepts", "condition"}
+
+
+def legacy_output_dump(output: AgentOutput) -> dict[str, object]:
+    """Specialist output as the baseline Coordinator prompt has always shown it: without the adaptive-path fields,
+    so the frozen B3-L prompt is byte-identical to the archived runs."""
+    return output.model_dump(
+        mode="json",
+        exclude={**{name: True for name in ADAPTIVE_OUTPUT_FIELDS}, "candidate_actions": {"__all__": ADAPTIVE_ACTION_FIELDS}},
+    )
+
+
 def build_coordinator_user_prompt(
     case: CaseDossier,
     specialist_outputs: list[AgentOutput],
@@ -419,7 +444,7 @@ def build_coordinator_user_prompt(
 ) -> str:
     payload: dict[str, object] = {
         "case": case_prompt_payload(case),
-        "specialist_outputs": [output.model_dump(mode="json") for output in specialist_outputs],
+        "specialist_outputs": [legacy_output_dump(output) for output in specialist_outputs],
     }
     if consensus is not None:
         payload["weighted_consensus"] = consensus

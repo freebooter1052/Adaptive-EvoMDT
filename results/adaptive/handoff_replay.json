@@ -1,0 +1,10 @@
+{
+ "runs": 247,
+ "median_full_chars": 52752,
+ "median_compact_chars": 17781,
+ "median_ratio_compact_to_full": 0.334,
+ "mean_ratio_compact_to_full": 0.338,
+ "median_chars_saved_as_tokens": 10737,
+ "median_coordinator_prompt_tokens_measured": 16149,
+ "note": "Payload size only (case + specialist block). Evidence text is excluded from both. Quality effect untested."
+}

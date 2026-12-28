@@ -38,6 +38,7 @@ from evomdt.evolution import apply_feedback, initial_state  # noqa: E402
 from evomdt.io import iter_dataset_tasks  # noqa: E402
 from evomdt.llm import OpenAIChatProvider, parse_json_content  # noqa: E402
 from evomdt.models import CaseDossier, EvolutionState  # noqa: E402
+from evomdt.orchestration.resources import RequestPacer  # noqa: E402
 from evomdt.pipeline import EvoMDTSystem  # noqa: E402
 from evomdt.prompts import case_prompt_payload  # noqa: E402
 
@@ -52,37 +53,6 @@ SINGLE_PROMPT = """You are an expert physician. Answer the task below.
 
 Return JSON only with the field final_answer.
 {instructions}"""
-
-
-class RequestPacer:
-    """Spaces request starts, and adapts: each 429 widens the gap, and each success narrows it again.
-
-    Hosted limits here change with load and are not published, so a fixed rate either wastes capacity or
-    sets off a retry storm in which retries themselves keep the limit tripped.
-    """
-
-    # Requests queue on these slots, so the cap must stay small or a burst of 429s becomes a long backlog.
-    MAX_INTERVAL = 5.0
-
-    def __init__(self, per_minute: float):
-        self.floor = 60.0 / per_minute
-        self.interval = self.floor
-        self.next_slot = 0.0
-        self.lock = asyncio.Lock()
-
-    async def wait(self) -> None:
-        async with self.lock:
-            now = time.monotonic()
-            delay = max(0.0, self.next_slot - now)
-            self.next_slot = max(now, self.next_slot) + self.interval
-        if delay:
-            await asyncio.sleep(delay)
-
-    def record(self, status: int) -> None:
-        if status == 429:
-            self.interval = min(self.MAX_INTERVAL, self.interval * 1.2)
-        elif status < 400:
-            self.interval = max(self.floor, self.interval * 0.85)
 
 
 def build_client(args: argparse.Namespace, statuses: Counter[int]) -> AsyncOpenAI:

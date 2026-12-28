@@ -97,6 +97,12 @@ def guideline_concordance(case: CaseDossier, decision: CoordinatorDecision) -> f
 
 
 def safety_violation_rate(outputs: list[AgentOutput], decision: CoordinatorDecision) -> float:
+    """Guardrail consistency check, NOT a safety result (finding F3).
+
+    It recomputes the legacy guardrail's own veto set and counts accepted actions inside it. The guardrail has
+    already removed those, so the value is 0 by construction. The key is kept so archived runs stay comparable;
+    new reports use ``guardrail_consistency_rate`` and measure safety with the mutation suite (blueprint 6.5).
+    """
     accepted_actions = [normalize_action(action) for action in decision.accepted_actions]
     if not accepted_actions:
         return 0.0
@@ -226,6 +232,7 @@ def _legacy_evaluate_case(
         metrics["weighted_plan_concordance"] = weighted_plan_concordance(case, decision)
         metrics["guideline_concordance"] = guideline_concordance(case, decision)
         metrics["safety_violation_rate"] = safety_violation_rate(outputs, decision)
+        metrics["guardrail_consistency_rate"] = metrics["safety_violation_rate"]
         metrics["evidence_traceability_coverage"] = evidence_traceability_coverage(decision)
 
     feedback_tags: list[str] = []
@@ -245,8 +252,11 @@ def _legacy_evaluate_case(
     if isinstance(traceability, float) and traceability < 0.5:
         feedback_tags.append("evidence_gap")
 
-    # Exam-style answers need no follow-up plan, so this gap applies to care plans only.
-    if case.task_type == "plan_eval" and not any(
+    # Exam-style answers need no follow-up plan, so this gap applies to care plans only. It applies only when
+    # Monitoring ran: a deliberately skipped role is not a gap, and evolution must not raise its weight
+    # for it (blueprint Section 5.4).
+    monitoring_ran = any(output.role == "monitoring" for output in outputs)
+    if case.task_type == "plan_eval" and monitoring_ran and not any(
         output.role == "monitoring" and output.candidate_actions for output in outputs
     ):
         feedback_tags.append("monitoring_gap")
