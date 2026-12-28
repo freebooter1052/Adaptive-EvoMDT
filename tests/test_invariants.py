@@ -165,7 +165,10 @@ def test_i7_each_condition_alone_blocks_release(base, tmp_path):
         assert values == sorted(values)
 
 
-def test_i7_high_confidence_cannot_offset_missing_evidence(base, tmp_path):
+@pytest.mark.parametrize("method", ["llm", "lexical"])
+def test_i7_high_confidence_cannot_offset_missing_evidence(base, tmp_path, method):
+    base.evidence.support_check = method
+    base.evidence.tau = 0.55 if method == "llm" else 0.999  # Lexical: no text is on topic.
     scenario = MockScenario(confidence={r: 0.99 for r in ("diagnostic", "treatment", "safety", "monitoring")}, support_verdict="unsupported")
     outcome, _, events = run(adaptive_config(base, tmp_path), tmp_path, scenario)
     assert outcome.status == "HUMAN_REVIEW"

@@ -50,6 +50,21 @@ COORDINATOR_STRUCTURED_SCHEMA = (
     "Do not include markdown fences."
 )
 
+COORDINATOR_SELECT_SCHEMA = (
+    "Return valid JSON only with the fields: role, summary, final_answer, diagnosis_and_staging, safety_assessment, "
+    "monitoring_protocol, selected_action_ids, new_actions, conflicts, decision_rationale, final_confidence. "
+    "selected_action_ids is the final plan: the action_id of every handoff action to keep, most important first. The "
+    "system inserts the reviewed wording, so never repeat or reword an action. Keep every required safety action, every "
+    "prohibition and every treatment that is still appropriate. Leave out duplicates and actions on a blocked concept. "
+    "new_actions is normally an empty list. Use it only when the clinical content must differ from every handoff action; "
+    "a new or omitted treatment triggers another Safety review. Its items contain action, intent, concepts, condition, "
+    f"rationale, priority, citations. intent is exactly one of: {INTENTS_TEXT}. "
+    "final_answer, safety_assessment and monitoring_protocol must describe only the selected and new actions. "
+    "conflicts items contain action, recommenders, objectors, severity, conflict_type, outcome, rationale; list only real "
+    "conflicts. Keep decision_rationale under 80 words. final_confidence is 0.0-1.0. "
+    "Citations are objects {\"evidence_id\": \"<ID>\"} naming supplied evidence only. Do not include markdown fences."
+)
+
 SAFETY_REVIEW_TASK = (
     "You are reviewing the ACTUAL treatment plan below, not guessing what might be proposed. "
     "Check each give or conditional action against the dossier, the deterministic rule findings and the evidence. "
@@ -62,6 +77,15 @@ TEAM_ACTIONS_TASK = (
     "Other agents also proposed the actions listed under 'Actions from other agents'. The Coordinator may merge them "
     "into the final plan, so review them by the same rules and block any give or conditional action among them that is "
     "unsafe for this patient, using its action_id."
+)
+
+RELEASE_REVIEW_SCHEMA = (
+    "Return valid JSON only with the fields: role, summary, safety_blocks, required_actions, confidence. "
+    "summary is one sentence. safety_blocks items contain action_ids, concepts (drug or procedure names), severity "
+    "(absolute or major), reason, citations. Block only actions whose intent is give or conditional, never a test, "
+    "monitoring step, prohibition, prophylaxis or mitigation. required_actions items contain action, intent, concepts, "
+    "condition, rationale, priority, citations; list only protective actions missing from the plan. Both lists are empty "
+    "when nothing is wrong. confidence is 0.0-1.0. Citations are objects {\"evidence_id\": \"<ID>\"}."
 )
 
 RELEASE_REVIEW_TASK = (
@@ -78,10 +102,10 @@ RECONSULT_TASK = (
 )
 
 
-def specialist_system_prompt(case: CaseDossier, role: str, refinements: list[str], *, with_evidence: bool, task: str | None = None) -> str:
+def specialist_system_prompt(case: CaseDossier, role: str, refinements: list[str], *, with_evidence: bool, task: str | None = None, schema: str | None = None) -> str:
     profile = prompt_profile_for(case)
     persona = profile.specialist_prompts.get(role) or profile.specialist_prompts["safety"]
-    schema = SAFETY_REVIEW_SCHEMA if role == "safety" else STRUCTURED_SPECIALIST_SCHEMA
+    schema = schema or (SAFETY_REVIEW_SCHEMA if role == "safety" else STRUCTURED_SPECIALIST_SCHEMA)
     parts = [persona, schema, EVIDENCE_RULES if with_evidence else NO_RAG_INSTRUCTIONS]
     if task:
         parts.append(task)
@@ -90,13 +114,13 @@ def specialist_system_prompt(case: CaseDossier, role: str, refinements: list[str
     return "\n\n".join(parts)
 
 
-def coordinator_system_prompt(case: CaseDossier, refinements: list[str], *, with_evidence: bool, roles_ran: list[str], roles_skipped: dict[str, str]) -> str:
+def coordinator_system_prompt(case: CaseDossier, refinements: list[str], *, with_evidence: bool, roles_ran: list[str], roles_skipped: dict[str, str], select: bool = False) -> str:
     profile = prompt_profile_for(case)
     team = (
         f"Specialists who ran: {', '.join(roles_ran)}."
         + (" Not consulted: " + "; ".join(f"{r} ({why})" for r, why in roles_skipped.items()) + "." if roles_skipped else "")
     )
-    parts = [profile.coordinator_prompt, team, COORDINATOR_STRUCTURED_SCHEMA, EVIDENCE_RULES if with_evidence else NO_RAG_INSTRUCTIONS]
+    parts = [profile.coordinator_prompt, team, COORDINATOR_SELECT_SCHEMA if select else COORDINATOR_STRUCTURED_SCHEMA, EVIDENCE_RULES if with_evidence else NO_RAG_INSTRUCTIONS]
     parts.extend(_contract_parts(case))
     parts.extend(active_refinements("coordinator", refinements))
     return "\n\n".join(parts)
@@ -109,6 +133,16 @@ def render_plan(actions: list[StructuredAction]) -> str:
         for a in actions
     ]
     return json.dumps(rows, ensure_ascii=False, indent=1)
+
+
+def render_plan_lines(actions: list[StructuredAction]) -> str:
+    """One line per action: every field that defines the treatment, without the JSON overhead."""
+    lines = []
+    for a in actions:
+        concepts = ", ".join(c for c in a.concepts if not c.startswith("text:"))
+        lines.append(f"- [{a.action_id}] {a.intent}: {a.text}" + (f" | condition: {a.condition}" if a.condition else "")
+                     + (f" | concepts: {concepts}" if concepts else "") + (f" | evidence: {', '.join(a.evidence_ids)}" if a.evidence_ids else ""))
+    return "\n".join(lines)
 
 
 def peer_context_plan(actions: list[StructuredAction], title: str = "Treatment plan to review") -> str:

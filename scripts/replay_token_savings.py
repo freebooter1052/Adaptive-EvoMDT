@@ -43,7 +43,12 @@ def replay_release(events: list[dict], lexicon: Lexicon) -> dict | None:
     final = normalize_actions(CoordinatorOutput.model_validate(outputs["coordinator"]).final_plan, lexicon, prefix="f")
     final = apply_structured_guardrail(final, verdict, lexicon).actions
     diff = coordinator_diff(final, reviewed, actions.get("diagnostic", []) + actions.get("monitoring", []), lexicon)
-    return {"would_skip": not diff.changes, "changes": diff.changes, "restored": len(diff.restore), "new_passive": len(diff.new_passive),
+    # Settings of 2026-12-28 on the same runs: no LLM evidence check; release review either never or always needed.
+    spent = {name: sum(a["charged_tokens"] for a in attempts if a["task"].startswith(name)) for name in ("support_check", "safety_release")}
+    total = sum(a["charged_tokens"] for a in attempts)
+    base = total - sum(spent.values())
+    return {"tokens_stored": total, "tokens_projected_without_review": base, "llm_support_check_tokens": spent["support_check"],
+            "would_skip": not diff.changes, "changes": diff.changes, "restored": len(diff.restore), "new_passive": len(diff.new_passive),
             "release_review_tokens": sum(a["charged_tokens"] for a in attempts if a["task"].startswith("safety_release"))}
 
 
@@ -83,6 +88,12 @@ def main() -> int:
         "nature": "Replay of stored live runs; not a measurement of the changed system.",
         "release_review": {"runs": len(release), "would_skip": sum(r["would_skip"] for r in release),
                            "median_tokens_of_a_release_review": statistics.median(costs) if costs else None, "cases": release},
+        "projection_2026_12_28": {
+            "note": "Lower bound if the Coordinator's ID selection always avoids the review; upper bound if every case still pays a median review. "
+                    "Runs cut short before the review are included. Savings from the shorter Coordinator reply and review prompt are not counted.",
+            "baseline_median_tokens": 49717,
+            "median_if_review_never_needed": statistics.median(r["tokens_projected_without_review"] for r in release) if release else None,
+            "median_if_review_always_needed": statistics.median(r["tokens_projected_without_review"] for r in release) + statistics.median(costs) if costs else None},
         "evidence_check": {"checks": len(support), "prompt_chars_reduction": round(1 - new / old, 4) if old else None, "cases": support},
     }
     Path(args.out).write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")

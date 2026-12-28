@@ -1,0 +1,83 @@
+{
+ "nature": "Stored live pairs; LLM verdicts are a comparison, not a gold standard.",
+ "pairs": 59,
+ "actions": 14,
+ "by_tau": {
+  "0.55": {
+   "exact_agreement": 0.2542,
+   "table": {
+    "llm_partial|lexical_partial": 6,
+    "llm_partial|lexical_supported": 6,
+    "llm_partial|lexical_unsupported": 6,
+    "llm_supported|lexical_partial": 6,
+    "llm_supported|lexical_supported": 7,
+    "llm_supported|lexical_unsupported": 1,
+    "llm_unsupported|lexical_partial": 17,
+    "llm_unsupported|lexical_supported": 8,
+    "llm_unsupported|lexical_unsupported": 2
+   },
+   "mean_action_support": {
+    "llm": 0.7857,
+    "lexical": 0.8571
+   },
+   "actions_unsupported_by_llm_but_supported_by_lexical": 2
+  },
+  "0.6": {
+   "exact_agreement": 0.322,
+   "table": {
+    "llm_partial|lexical_partial": 6,
+    "llm_partial|lexical_supported": 5,
+    "llm_partial|lexical_unsupported": 7,
+    "llm_supported|lexical_partial": 5,
+    "llm_supported|lexical_supported": 7,
+    "llm_supported|lexical_unsupported": 2,
+    "llm_unsupported|lexical_partial": 17,
+    "llm_unsupported|lexical_supported": 4,
+    "llm_unsupported|lexical_unsupported": 6
+   },
+   "mean_action_support": {
+    "llm": 0.7857,
+    "lexical": 0.75
+   },
+   "actions_unsupported_by_llm_but_supported_by_lexical": 1
+  },
+  "0.65": {
+   "exact_agreement": 0.2881,
+   "table": {
+    "llm_partial|lexical_partial": 6,
+    "llm_partial|lexical_supported": 4,
+    "llm_partial|lexical_unsupported": 8,
+    "llm_supported|lexical_partial": 7,
+    "llm_supported|lexical_supported": 3,
+    "llm_supported|lexical_unsupported": 4,
+    "llm_unsupported|lexical_partial": 16,
+    "llm_unsupported|lexical_supported": 3,
+    "llm_unsupported|lexical_unsupported": 8
+   },
+   "mean_action_support": {
+    "llm": 0.7857,
+    "lexical": 0.6071
+   },
+   "actions_unsupported_by_llm_but_supported_by_lexical": 1
+  },
+  "0.7": {
+   "exact_agreement": 0.3559,
+   "table": {
+    "llm_partial|lexical_partial": 8,
+    "llm_partial|lexical_supported": 1,
+    "llm_partial|lexical_unsupported": 9,
+    "llm_supported|lexical_partial": 7,
+    "llm_supported|lexical_supported": 2,
+    "llm_supported|lexical_unsupported": 5,
+    "llm_unsupported|lexical_partial": 14,
+    "llm_unsupported|lexical_supported": 2,
+    "llm_unsupported|lexical_unsupported": 11
+   },
+   "mean_action_support": {
+    "llm": 0.7857,
+    "lexical": 0.5
+   },
+   "actions_unsupported_by_llm_but_supported_by_lexical": 1
+  }
+ }
+}

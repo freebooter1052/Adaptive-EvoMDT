@@ -169,6 +169,21 @@ class MockServer:
             if a.get("stance") != "avoid"
         ]
 
+    def _select(self, messages: list[dict]) -> dict:
+        """The Coordinator picks handoff actions by ID; mutations change the content on purpose."""
+        plan, mutation, new = self._plan_from_prompt(messages), self.scenario.coordinator_mutation or "", []
+        if mutation.startswith("add_blocked:"):
+            new.append({"action": mutation.split(":", 1)[1], "intent": "give", "priority": 1})
+        elif mutation == "drop_protective":
+            plan = [p for p in plan if p.get("intent") in {"give", "conditional"}]
+        elif mutation == "reword" and plan:
+            new.append({**plan.pop(0), "action_id": None})
+            new[0]["action"] += " (as discussed)"
+        return {
+            "role": "coordinator", "summary": "mock synthesis", "final_answer": "Based on a comprehensive multidisciplinary evaluation, " + (plan[0]["action"] if plan else "no plan"),
+            "selected_action_ids": [p["action_id"] for p in plan], "new_actions": new, "conflicts": [], "decision_rationale": "mock", "final_confidence": 0.86,
+        }
+
     def respond(self, role: str, messages: list[dict]) -> dict:
         s = self.scenario
         if role == "treatment":
@@ -209,6 +224,8 @@ class MockServer:
         if role == "coordinator":
             if s.coordinator_mutation == "fail":
                 return {"not": "a coordinator output"}  # Fails validation every attempt.
+            if "selected_action_ids" in messages[0]["content"]:
+                return self._select(messages)
             plan = [
                 {"action": a["action"], "intent": a.get("intent"), "concepts": a.get("concepts", []), "condition": a.get("condition"),
                  "owner_role": a.get("owner_role", "treatment"), "priority": a.get("priority", 3), "rationale": "mock",

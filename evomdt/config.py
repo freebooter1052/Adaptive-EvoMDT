@@ -147,6 +147,9 @@ class OrchestrationConfig(BaseModel):
     # "always": an LLM Safety review of every final plan. "if_changed": the review is skipped when a deterministic
     # check shows the Coordinator left the clinical content Safety already reviewed unchanged (deviation D31).
     release_review: Literal["always", "if_changed"] = "always"
+    # "rewrite": the Coordinator writes the final plan as text. "select": it picks handoff actions by action_id and the
+    # code reuses the wording Safety reviewed, so only a real change of content needs a new review (deviation D36).
+    coordinator_plan: Literal["rewrite", "select"] = "rewrite"
     tier2: str | None = None  # Defaults to runtime.default_llm.
     tier1: str | None = None
     cascade: bool = False  # Tier 1 routing stays off until its pilot passes (blueprint A5).
@@ -293,6 +296,8 @@ class EvidenceConfig(BaseModel):
     render_chars: int = 900
     coordinator_render_chars: int = 600
     support_check: Literal["llm", "lexical"] = "llm"
+    plan_gap: bool = True  # Search again from Treatment's actual actions. Off only in the no_plan_gap ablation.
+    release_render_chars: int = 500  # Evidence text per atom in the short release review (deviation D37).
     kb_dir: str | None = None  # Defaults to retrieval.kb_dir.
 
 

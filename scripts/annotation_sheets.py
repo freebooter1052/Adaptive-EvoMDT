@@ -34,11 +34,11 @@ SUPPORT_LABELS = {"supported", "partial", "unsupported"}
 
 def write(path: Path, rows: list[dict], extra: list[str]) -> None:
     if path.exists():
-        with path.open(encoding="utf-8") as handle:
+        with path.open(encoding="utf-8-sig") as handle:
             if any(any(r.get(c) for c in extra[:1]) for r in csv.DictReader(handle)):
                 raise SystemExit(f"REFUSED: {path} already holds labels. Move it away to export a new sheet.")
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as handle:
+    with path.open("w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]) + extra)
         writer.writeheader()
         for row in rows:
@@ -89,13 +89,21 @@ def tau_export(args) -> int:
 
 
 def tau_fit(args) -> int:
-    with TAU_SHEET.open(encoding="utf-8") as handle:
-        rows = [r for r in csv.DictReader(handle) if r.get("label", "").strip() in TAU_LABELS]
+    with TAU_SHEET.open(encoding="utf-8-sig") as handle:
+        rows = [{**r, "label": (r.get("label") or "").strip().lower().replace(" ", "_")} for r in csv.DictReader(handle)]
+    invalid = [r["pair_id"] for r in rows if r["label"] and r["label"] not in TAU_LABELS]
+    if invalid:
+        print(f"Unknown labels in {invalid}; use {sorted(TAU_LABELS)}.")
+        return 1
+    rows = [r for r in rows if r["label"]]
     if len(rows) < 30:
         print(f"Only {len(rows)} labelled pairs; label at least 30 (the blueprint asks for about 50).")
         return 1
     cos = np.array([float(r["dense_cosine"]) for r in rows])
-    positive = np.array([r["label"].strip() == "relevant" for r in rows])
+    positive = np.array([r["label"] == "relevant" for r in rows])
+    if positive.all() or not positive.any():
+        print("tau needs both relevant and other pairs.")
+        return 1
     best = None
     for cut in np.unique(cos):
         tpr = (positive & (cos >= cut)).sum() / max(1, positive.sum())
@@ -151,7 +159,7 @@ def support_export(args) -> int:
 
 def support_score(args) -> int:
     key = json.loads((OUT / "support_check_key.json").read_text(encoding="utf-8"))
-    with SUPPORT_SHEET.open(encoding="utf-8") as handle:
+    with SUPPORT_SHEET.open(encoding="utf-8-sig") as handle:
         rows = [r for r in csv.DictReader(handle) if r.get("hand_verdict", "").strip() in SUPPORT_LABELS]
     if not rows:
         print("No hand verdicts yet.")

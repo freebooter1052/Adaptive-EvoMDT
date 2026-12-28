@@ -2,6 +2,23 @@
 
 As of 2026-11-08. Nothing here is an evaluation of Adaptive EvoMDT on real model output: no live adaptive run has been made, and no API quota was spent during implementation.
 
+## Update of 2026-12-28: modules 1-6
+
+No live run was made. The agent model of the baseline and of Adaptive-L (`nvidia/nemotron-3-ultra-550b-a55b`) now returns 404 for this account, and the second judge (`mistralai/mistral-large-4-1t-a52b`) returns 410, end of life. The 49.7k baseline median was measured on that agent model, so a replacement means running the baseline again too.
+
+| Module | State | Still open |
+|---|---|---|
+| 1 Profiler and scoring | Unchanged; score weights not tuned | `red_flags.csv` (8 rows) needs a clinician |
+| 2 Team and task order | Unchanged | - |
+| 3 Budget | ID selection, lexical evidence check, shorter release review (D36, D37). Projection from seven stored runs: median 42.2k tokens if the review is never needed, 53.3k if it is always needed (baseline 49.7k). **The target depends on how often the review is skipped, which only live runs can show** | Live median on 10-20 development cases |
+| 4 Evidence | tau now decides evidence support alone, so the 0.55 placeholder matters more than before. It is fitted on need/text pairs but also applied to action/text pairs: check the second use with `support-export` | 50 labels in `artifacts/adaptive/annotation/tau_pairs.csv`, then `tau-fit` |
+| 5 Safety | Tools ready | `rules.csv` (44) and `removal_classes.csv` (108) need a clinician; the freeze also needs `mutations.csv` (399) and `margin.csv` (1) |
+| 6 Gate and audit | The runner refuses to resume over results made with other settings. `artifacts/adaptive/runs/Adaptive-L` holds six from 2026-11-08: move the folder or use `--out` | 148 calibration runs, judging, refit. The claim that the gate beats lowest confidence stays **not supported** (0.609 against 0.613) |
+
+**Open problem: B2-L defers every case.** All five agents are mandatory in that arm, so its reserve is 92,000 tokens, above the 80,000 budget (found in an offline run; the caps predate 2026-12-28). Give B2-L a budget of at least 92,000 or drop it.
+
+Order that avoids paying twice: choose the model, label tau, finish the clinician review, check the development median, and only then run the 148 calibration cases. A change of tau, rules or model after that run invalidates it.
+
 ## Update of 2026-12-27: fixes before the experiments
 
 All work was offline. No API call was made, so none of the changes below has a live measurement yet.

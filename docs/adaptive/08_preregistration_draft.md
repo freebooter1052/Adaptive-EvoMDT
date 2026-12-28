@@ -43,7 +43,7 @@ Not run: a local-model cascade (no local model is planned), and the escalation a
 
 All arms use `nvidia/nemotron-3-ultra-550b-a55b` on NVIDIA NIM at temperature 0, seed 7, with the frozen evolved state. The model name, date, endpoint and git commit are recorded for every call.
 
-Ablations from Adaptive-L on a 100-case stratified subset of the test split: no agent selection, no plan-aware order, no SRB, no risk-adaptive thresholds, no remediation, no plan-gap retrieval, no compact handoff, release review on every plan.
+Ablations from Adaptive-L on a 100-case stratified subset of the test split: no agent selection, no plan-aware order, no SRB, no risk-adaptive thresholds, no remediation, no plan-gap retrieval, no compact handoff, release review on every plan, LLM evidence check, Coordinator writing the plan as text.
 
 ## 4. Data and splits
 

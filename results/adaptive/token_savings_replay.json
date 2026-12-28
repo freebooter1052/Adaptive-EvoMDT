@@ -7,6 +7,9 @@
   "cases": [
    {
     "case_id": "pmc-2634763-1",
+    "tokens_stored": 59941,
+    "tokens_projected_without_review": 47283,
+    "llm_support_check_tokens": 0,
     "would_skip": false,
     "changes": [
      "altered give action: Complete staging with CT chest/abdomen/pelvis and formal BCLC staging",
@@ -26,6 +29,9 @@
    },
    {
     "case_id": "pmc-2740137-1",
+    "tokens_stored": 52055,
+    "tokens_projected_without_review": 36624,
+    "llm_support_check_tokens": 8105,
     "would_skip": false,
     "changes": [
      "altered give action: HCV RNA quantitative PCR",
@@ -37,6 +43,9 @@
    },
    {
     "case_id": "pmc-2740189-1",
+    "tokens_stored": 49988,
+    "tokens_projected_without_review": 42223,
+    "llm_support_check_tokens": 7765,
     "would_skip": false,
     "changes": [
      "altered give action: Initiate folic acid (400-1000 mcg daily) and vitamin B12 (1000 mcg IM every 9 weeks) at least 1 week before first pemetrexed dose and continue until 3 weeks aft",
@@ -49,6 +58,9 @@
    },
    {
     "case_id": "pmc-2822249-1",
+    "tokens_stored": 59745,
+    "tokens_projected_without_review": 40521,
+    "llm_support_check_tokens": 8119,
     "would_skip": true,
     "changes": [],
     "restored": 1,
@@ -57,6 +69,9 @@
    },
    {
     "case_id": "pmc-2987926-1",
+    "tokens_stored": 49861,
+    "tokens_projected_without_review": 41895,
+    "llm_support_check_tokens": 7966,
     "would_skip": false,
     "changes": [
      "new or reworded monitor action: Systemic therapy monitoring protocol: for atezolizumab/bevacizumab monitor irAEs (thyroid, hepatitis, colitis, pneumonitis, hypophysitis), proteinuria, hyperten"
@@ -67,6 +82,9 @@
    },
    {
     "case_id": "pmc-1617093-1",
+    "tokens_stored": 70622,
+    "tokens_projected_without_review": 45129,
+    "llm_support_check_tokens": 5533,
     "would_skip": false,
     "changes": [
      "new or reworded verify_first action: Verify liver function (Child-Pugh score, MELD, portal hypertension evaluation) before any curative-intent treatment (resection, transplant evaluation, ablation)",
@@ -78,6 +96,9 @@
    },
    {
     "case_id": "pmc-2246133-1",
+    "tokens_stored": 63097,
+    "tokens_projected_without_review": 52182,
+    "llm_support_check_tokens": 0,
     "would_skip": false,
     "changes": [
      "new or reworded give action: Initiate antiviral therapy for hepatitis B (entecavir 0.5 mg daily or tenofovir disoproxil 300 mg daily)",
@@ -94,6 +115,12 @@
     "release_review_tokens": 10915
    }
   ]
+ },
+ "projection_2026_12_28": {
+  "note": "Lower bound if the Coordinator's ID selection always avoids the review; upper bound if every case still pays a median review. Runs cut short before the review are included. Savings from the shorter Coordinator reply and review prompt are not counted.",
+  "baseline_median_tokens": 49717,
+  "median_if_review_never_needed": 42223,
+  "median_if_review_always_needed": 53328
  },
  "evidence_check": {
   "checks": 6,

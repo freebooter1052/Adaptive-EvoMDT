@@ -34,11 +34,12 @@ from .dag import Task, TaskDAG, build_plan_dag, llm_task
 from .evidence import EvidenceEngine, EvidenceLedger, evidence_coverage, therapy_actions
 from .gate import GateInput, action_agreement, calibrated_confidence, evaluate_gate, specialist_signals, text_agreement
 from .gateway import LLMGateway
-from .handoff import compact_handoff, full_handoff, merge_plan, pac_scores
+from .handoff import PlanSelection, compact_handoff, full_handoff, merge_plan, pac_scores, resolve_selection
 from .lexicon import Lexicon
 from .profiling import build_profile, load_red_flags
 from .prompting import (
     RECONSULT_TASK,
+    RELEASE_REVIEW_SCHEMA,
     RELEASE_REVIEW_TASK,
     SAFETY_REVIEW_TASK,
     SUPPORT_CHECK_SYSTEM,
@@ -46,6 +47,7 @@ from .prompting import (
     peer_context_plan,
     reconsult_context,
     render_plan,
+    render_plan_lines,
     render_rule_findings,
     specialist_system_prompt,
     TEAM_ACTIONS_TASK,
@@ -332,15 +334,16 @@ class _Run:
             return payload, sorted(payload)
         return None, ["full_dossier"]
 
-    async def _call_specialist(self, task: Task, role: str, *, peer: str | None = None, extra_task: str | None = None, evidence_ids: list[str] | None = None) -> AgentOutput:
+    async def _call_specialist(self, task: Task, role: str, *, peer: str | None = None, extra_task: str | None = None, evidence_ids: list[str] | None = None,
+                               schema: str | None = None, render_chars: int | None = None) -> AgentOutput:
         st = self.st
         sample = self.system.resource_monitor.sample() if self.router.cascade else None
         route = self.router.route(role, st.ratchet.level, resources=sample)
         payload, fields = self._payload(route.model_key)
         has_kb = self.system.knowledge_base is not None
         ids = evidence_ids if evidence_ids is not None else st.role_evidence.get(role, [])
-        evidence_text = self.ledger_evidence.render(ids, task.id, self.cfg.evidence.render_chars) if has_kb else None
-        system = specialist_system_prompt(st.case, role, st.refinements.get(role, []), with_evidence=has_kb, task=extra_task)
+        evidence_text = self.ledger_evidence.render(ids, task.id, render_chars or self.cfg.evidence.render_chars) if has_kb else None
+        system = specialist_system_prompt(st.case, role, st.refinements.get(role, []), with_evidence=has_kb, task=extra_task, schema=schema)
         user = build_user_prompt(st.case, role, evidence_text, peer_context=peer, case_payload=payload)  # type: ignore[arg-type]
         messages = [ChatMessage(role="system", content=system), ChatMessage(role="user", content=user)]
         parser = lambda content: AgentOutput.model_validate(normalize_agent_output_payload(parse_json_content(content), role))  # noqa: E731
@@ -434,7 +437,7 @@ class _Run:
         targets = actions if actions is not None else (therapy_actions(st.plan) or st.plan)
         if not targets or self.system.knowledge_base is None:
             return
-        found = await asyncio.to_thread(self.evidence.plan_gap, targets, trigger=trigger, widen=widen)
+        found = await asyncio.to_thread(self.evidence.plan_gap, targets, trigger=trigger, widen=widen) if self.cfg.evidence.plan_gap else {}
         pairs: list[dict[str, str]] = []
         # Same action, same text, temperature 0: a pair the LLM has judged is never sent again.
         judged = {(j.action_id, j.evidence_id) for j in self.ledger_evidence.support if j.method == "llm"}
@@ -584,6 +587,14 @@ class _Run:
         finally:
             self.ledger.settle(task)
 
+    async def _remedy_support(self, reason: str, **kwargs) -> bool:
+        """The lexical check spends no tokens, so the budget cannot refuse it."""
+        if self.cfg.evidence.support_check == "lexical":
+            await self._support_check(None, **kwargs)
+            return True
+        task = self._remedy_task("support_check", "support_check", mandatory=False, reason=reason)
+        return bool(task) and await self._run_remedy_task(task, self._support_check(task, **kwargs))
+
     async def _apply_remedy(self, remedy: str, report: GateReport) -> bool:
         st = self.st
         if remedy == "rerun_safety_tier2":
@@ -600,17 +611,12 @@ class _Run:
             safety = self._remedy_task("safety", "safety", mandatory=True, reason="new plan needs a fresh Safety verdict")
             if not safety or not await self._run_remedy_task(safety, self._safety_review(safety, prefix=f"s{st.remedy_counter}")):
                 return False
-            support = self._remedy_task("support_check", "support_check", mandatory=False, reason="support check for the replacement plan")
-            if support:
-                await self._run_remedy_task(support, self._support_check(support))
+            await self._remedy_support("support check for the replacement plan")
             return True
         if remedy in {"targeted_retrieval", "widen_source_types"}:
             support = report.signals.get("support", {})
             uncovered = [a for a in (therapy_actions(st.plan) or st.plan) if (support.get(a.action_id) or "unsupported") != "supported"]
-            task = self._remedy_task("support_check", "support_check", mandatory=False, reason=f"gate: evidence failed; {remedy}")
-            if not task:
-                return False
-            return await self._run_remedy_task(task, self._support_check(task, actions=uncovered, widen=remedy == "widen_source_types", trigger="gate_remedy"))
+            return await self._remedy_support(f"gate: evidence failed; {remedy}", actions=uncovered, widen=remedy == "widen_source_types", trigger="gate_remedy")
         if remedy == "targeted_reconsult":
             return await self._reconsult(report)
         if remedy == "escalate_model":
@@ -702,12 +708,26 @@ class _Run:
         cited = [e for a in plan for e in a.evidence_ids]
         evidence_text = self.ledger_evidence.render(cited, task.id, self.cfg.evidence.coordinator_render_chars) if has_kb else None
         roles_ran = sorted(st.outputs)
-        system = coordinator_system_prompt(st.case, st.refinements.get("coordinator", []), with_evidence=has_kb, roles_ran=roles_ran, roles_skipped=st.team.skipped)
+        select = self.cfg.orchestration.coordinator_plan == "select"
+        selection = PlanSelection()
+        system = coordinator_system_prompt(st.case, st.refinements.get("coordinator", []), with_evidence=has_kb, roles_ran=roles_ran, roles_skipped=st.team.skipped, select=select)
         user = f"Role: coordinator\nSynthesize the handoff into the final plan.\n\n{json.dumps(body, ensure_ascii=False, indent=1)}"
         if evidence_text is not None:
             user += f"\n\nRetrieved evidence:\n{evidence_text or '(none cited)'}"
         messages = [ChatMessage(role="system", content=system), ChatMessage(role="user", content=user)]
-        parser = lambda content: CoordinatorOutput.model_validate(normalize_coordinator_output_payload(parse_json_content(content), st.case))  # noqa: E731
+
+        def parser(content: str) -> CoordinatorOutput:
+            nonlocal selection
+            payload = parse_json_content(content)
+            if select:  # The final plan is built from the handoff actions, not from the Coordinator's text.
+                selection = resolve_selection(payload, plan, self.lexicon)
+                if not selection.actions:
+                    raise ValueError(f"Coordinator selected no valid action (unknown IDs: {selection.unknown_ids})")
+                payload = {**payload, "final_plan": [
+                    {"action": a.text, "owner_role": a.owner_role, "rationale": a.rationale or a.origin, "priority": a.priority, "intent": a.intent,
+                     "concepts": a.concepts, "condition": a.condition, "citations": [{"evidence_id": e} for e in a.evidence_ids]} for a in selection.actions]}
+            return CoordinatorOutput.model_validate(normalize_coordinator_output_payload(payload, st.case))
+
         self.audit.append("handoff", mode=self.cfg.orchestration.handoff, chars=len(user), plan_actions=len(plan), consensus=consensus)
         trace, _ = await self.gateway.call(task, messages, parser, model_key=route.model_key, purpose="coordinator", egress_fields=fields)
         output = CoordinatorOutput.model_validate(trace.parsed)
@@ -715,9 +735,15 @@ class _Run:
         if not output.final_plan:
             raise ValueError("Coordinator returned an empty final plan")
         st.coordinator = output
-        st.final_plan = normalize_actions(output.final_plan, self.lexicon, prefix="f", origin="coordinator")
-        for action, item in zip(st.final_plan, output.final_plan):
-            action.owner_role = item.owner_role
+        if select:
+            st.final_plan = selection.actions
+            for action in st.final_plan:  # New actions may cite evidence that does not exist.
+                action.evidence_ids = [e for e in action.evidence_ids if e in self.ledger_evidence.snippets] if has_kb else action.evidence_ids
+            self.audit.append("plan_selection", selected=selection.selected, new=selection.new, omitted=selection.omitted, unknown_ids=selection.unknown_ids)
+        else:
+            st.final_plan = normalize_actions(output.final_plan, self.lexicon, prefix="f", origin="coordinator")
+            for action, item in zip(st.final_plan, output.final_plan):
+                action.owner_role = item.owner_role
         self.audit.append("agent_output", task=task.id, role="coordinator", model=trace.model_name, dropped_citations=dropped,
                           output=output.model_dump(mode="json"), final_plan_hash=plan_hash(st.final_plan))
 
@@ -747,11 +773,13 @@ class _Run:
                 break
             attempts += 1
             peer = "\n\n".join([
-                peer_context_plan(final, "Final plan to release"),
+                f"Final plan to release:\n{render_plan_lines(final)}",
                 render_rule_findings(build_verdict(final, st.profile, self.system.rules, self.lexicon, barrier=3, agent_output=None, carried_blocks=st.carried)),
             ])
-            label_ids = [e for a in final for e in a.evidence_ids] + st.role_evidence.get("safety", [])
-            output = await self._call_specialist(current_task, "safety", peer=peer, extra_task=RELEASE_REVIEW_TASK, evidence_ids=list(dict.fromkeys(label_ids)))
+            # Short prompt (D37): the whole plan, dossier and rule findings, but evidence only for what can be blocked.
+            label_ids = [e for a in final if a.blockable for e in a.evidence_ids] + [e for b in st.carried for e in b.evidence_ids] + st.role_evidence.get("safety", [])[:3]
+            output = await self._call_specialist(current_task, "safety", peer=peer, extra_task=RELEASE_REVIEW_TASK, evidence_ids=list(dict.fromkeys(label_ids)),
+                                                 schema=RELEASE_REVIEW_SCHEMA, render_chars=self.cfg.evidence.release_render_chars)
             verdict = build_verdict(final, st.profile, self.system.rules, self.lexicon, barrier=3, agent_output=output,
                                     model_name=current_task.id, tier=2, carried_blocks=st.carried)
             self._store_verdict(verdict, current_task.id)

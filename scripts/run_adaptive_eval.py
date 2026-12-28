@@ -12,7 +12,7 @@ Arms:
   Adaptive-C  adaptive orchestration with the Tier 1 cascade - refused unless the Tier 1 pilot recorded GO
 
 Ablations (from Adaptive-L/C): --ablate no_selection|no_plan_aware|no_srb|no_rat|no_trc|no_plan_gap|no_compact|no_escalation|no_privacy|
-                                       always_review
+                                       always_review|llm_support|free_coordinator
 
 Outputs: artifacts/adaptive/runs/<arm>[__<ablation>]/<case_id>.json and audit logs under .../audit/.
 Mutants (scripts/build_mutations.py) run with --mutants <file>; their outputs go to <arm>__mutants/.
@@ -58,7 +58,9 @@ ABLATIONS = {
     "no_srb": {},  # Budget raised so the reserve never binds (see arm_config).
     "no_rat": {},  # Medium thresholds at every risk level (see arm_config).
     "no_trc": {"remediation": False},
-    "no_plan_gap": {},  # Lexical support only, no plan-gap search task (see arm_config).
+    "no_plan_gap": {},  # No evidence search from the actual plan; support is judged on cited evidence only (see arm_config).
+    "llm_support": {},  # An LLM judges evidence support instead of the lexical check (see arm_config).
+    "free_coordinator": {"coordinator_plan": "rewrite"},  # The Coordinator writes the plan as text (before D36).
     "no_compact": {"handoff": "full"},
     "no_escalation": {"cascade": False},
     "no_privacy": {"privacy_mode": False},
@@ -88,6 +90,7 @@ def arm_config(base: AppConfig, arm: str, ablation: str | None, out_dir: Path) -
         return config
     o.mode, o.guardrail, o.handoff = "adaptive", "structured", "compact"
     o.release_review = "always" if arm == "B2-L" else "if_changed"
+    o.coordinator_plan = "rewrite" if arm == "B2-L" else "select"
     for entry in config.llm_registry.values():
         entry.sdk_max_retries = 0  # Every HTTP request becomes a recorded attempt.
         entry.timeout = entry.timeout or 600.0
@@ -104,7 +107,9 @@ def arm_config(base: AppConfig, arm: str, ablation: str | None, out_dir: Path) -
             config.gate.low = config.gate.medium
             config.gate.high = config.gate.medium
         if ablation == "no_plan_gap":
-            config.evidence.support_check = "lexical"
+            config.evidence.plan_gap = False
+        if ablation == "llm_support":
+            config.evidence.support_check = "llm"
     if "safety" not in config.evolution.protected_roles:
         config.evolution.protected_roles.append("safety")
     config.evolution.frozen = True
@@ -127,6 +132,20 @@ def load_cases(split: str, files: list[str] | None, mutants: str | None) -> list
             if case.case_id in wanted_set:
                 pool[case.case_id] = case
     return [pool[i] for i in wanted if i in pool]
+
+
+def stale_outcomes(out_dir: Path, config_hash: str) -> list[str]:
+    """Adaptive outcomes in this folder made with other settings. Resuming over them would mix two systems in one arm."""
+    stale = []
+    for path in sorted(out_dir.glob("*.json")):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict) or payload.get("kind") != "adaptive":
+            continue
+        audit = Path(payload.get("audit_path") or "")
+        first = json.loads(audit.open(encoding="utf-8").readline()) if audit.is_file() else {}
+        if first.get("payload", {}).get("config_hash") != config_hash:
+            stale.append(path.stem)
+    return stale
 
 
 def group_by_hidden_sources(cases: list[CaseDossier], mutant_meta: dict[str, dict]) -> dict[tuple[str, ...], list[CaseDossier]]:
@@ -197,6 +216,10 @@ async def run_arm(args) -> int:
         config.retrieval.enabled = config.retrieval.enabled and Path(config.retrieval.kb_dir, "atoms.jsonl").exists()
     else:
         factory = real_provider_factory(config)
+    stale = stale_outcomes(out_dir, config.config_hash()) if config.orchestration.mode == "adaptive" else []
+    if stale:
+        raise SystemExit(f"REFUSED: {len(stale)} result(s) in {out_dir} were made with other settings, e.g. {stale[:3]}. "
+                         "Move that folder away, or choose a new folder with --out.")
     state = EvolutionState.model_validate_json(FROZEN_STATE.read_text(encoding="utf-8")) if FROZEN_STATE.exists() else initial_state(config)
 
     knowledge_base = None

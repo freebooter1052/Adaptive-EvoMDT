@@ -82,6 +82,7 @@ gate = "four_condition"            # "safety_only" = arm B2-L
 remediation = true
 max_rounds = 2
 release_review = "if_changed"      # "always" = LLM release review of every final plan (arm B2-L, ablation always_review)
+coordinator_plan = "select"        # Coordinator picks actions by ID; code reuses the reviewed wording. "rewrite" = arm B2-L, ablation free_coordinator
 tier2 = "nim/nemotron-3-ultra"     # Choose Tier 2 by pilot; do not assume DeepSeek (blueprint 2.4)
 cascade = false                    # Tier 1 stays off until scripts/tier1_pilot.py records a GO
 privacy_mode = false
@@ -113,7 +114,7 @@ evidence = 0.90
 [evidence]
 kb_dir = "data/kb_v2"              # Corrected KB (finding F4). data/kb stays for the frozen B3-L arm.
 tau = 0.55                         # Placeholder: set from ~50 hand-labelled query/atom pairs
-support_check = "llm"
+support_check = "lexical"          # No LLM call; tau then decides evidence support, so fit it first. "llm" = ablation llm_support
 
 # Comparison systems (evomdt/baselines.py). Sizes follow the authors' released code. MDAgents stops early when nobody
 # speaks; its worst case is 5 rounds x 5 turns x 5 experts, so check its cost on development cases first.

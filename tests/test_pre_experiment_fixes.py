@@ -147,6 +147,7 @@ def test_support_prompt_sends_each_text_once_and_parses_the_compact_reply():
 
 
 def test_llm_is_never_asked_the_same_pair_twice(base, tmp_path):
+    base.evidence.support_check = "llm"
     _, server, _ = run(adaptive_config(base, tmp_path), tmp_path, MockScenario(support_verdict="unsupported", safety_actions=[RCHOP, CBC]))
     asked = []
     for request in (r for r in server.requests if r["role"] == "support_check"):
@@ -156,6 +157,7 @@ def test_llm_is_never_asked_the_same_pair_twice(base, tmp_path):
 
 
 def test_lexical_prescreen_can_only_say_unsupported(base, tmp_path):
+    base.evidence.support_check = "llm"
     _, _, events = run(adaptive_config(base, tmp_path), tmp_path, MockScenario(safety_actions=[RCHOP, CBC]))
     first = next(e["payload"] for e in events if e["kind"] == "support_check")
     assert any(j["method"] == "llm" for j in first["judgements"])
