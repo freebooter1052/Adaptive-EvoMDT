@@ -1,6 +1,6 @@
 # Test report: invariants I1-I12
 
-Run: `pytest -q` on 2026-12-27, Python 3.12, Windows 11. **252 passed**, run as eight parallel shards (2026-11-08: 218). All tests are offline: a scripted OpenAI-compatible mock server stands behind the real provider, so the real attempt loop, gateway, scheduler and engine run.
+Run: `pytest -q` on 2026-12-29, Python 3.12, Windows 11. **291 passed**, run as four parallel shards (2026-12-27: 252; 2026-11-08: 218). All tests are offline: a scripted OpenAI-compatible mock server stands behind the real provider, so the real attempt loop, gateway, scheduler and engine run.
 
 A passing invariant test shows the code enforces the property on the generated traces. It does not show the method is clinically valid.
 

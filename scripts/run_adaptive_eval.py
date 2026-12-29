@@ -1,10 +1,13 @@
 """Run the evaluation arms of the Adaptive EvoMDT study (blueprint 6.3). Resumable; failures recorded, never dropped.
 
 Arms:
-  B1-L        single call, no agents, no retrieval (cost floor)
+  B1-L        single call, no agents, no retrieval (cost floor); returns a typed plan like every other arm
   B1-S        strong single call: same evidence and typed plan schema as the agents, all roles in one prompt, self-check
-  MedAgents   external: Tang et al., Findings of ACL 2024 (re-implementation, see evomdt/baselines.py)
+  B1-S+       B1-S, then the deterministic safety rules, then one self-check: the strongest single-model arm
+  SCRA        the conference policy (teams by complexity, five-condition gate, one more agent per failure) on EvoMDT's agents
+  MedAgents   external: Tang et al., Findings of ACL 2024 (re-implementation, see evomdt/baselines/)
   MDAgents    external: Kim et al., NeurIPS 2024 (re-implementation)
+  TAO         external: Tiered Agentic Oversight, Kim et al., 2025 (re-implementation)
   B3-L        original five-agent parallel EvoMDT, legacy guardrail, original KB (data/kb) - the frozen baseline
   B3-L+       B3-L with the KB fix (data/kb_v2) and the compact handoff
   B2-L        five agents in plan-aware order, structured safety, three barriers; no adaptivity
@@ -51,7 +54,7 @@ from evomdt.pipeline import EvoMDTSystem  # noqa: E402
 DATA = ROOT / "data" / "paper_eval"
 OUT = ROOT / "artifacts" / "adaptive" / "runs"
 FROZEN_STATE = ROOT / "artifacts" / "paper_eval" / "evolution_state.json"
-ARMS = ["B1-L", *METHODS, "B3-L", "B3-L+", "B2-L", "Adaptive-L", "Adaptive-C"]
+ARMS = [*METHODS, "B3-L", "B3-L+", "B2-L", "Adaptive-L", "Adaptive-C"]
 ABLATIONS = {
     "no_selection": {"team": "full"},
     "no_plan_aware": {"plan_aware": False},
@@ -73,14 +76,15 @@ def arm_config(base: AppConfig, arm: str, ablation: str | None, out_dir: Path) -
     config = base.model_copy(deep=True)
     o = config.orchestration
     o.audit_dir = str(out_dir / "audit")
-    if arm in {"B1-L", "B3-L"}:
+    if arm == "B3-L":
         o.mode, o.guardrail, o.handoff = "fixed", "legacy_string", "full"
         config.retrieval.kb_dir = "data/kb"
         return config
     config.retrieval.kb_dir = "data/kb_v2"
     config.evidence.kb_dir = "data/kb_v2"
     if arm in METHODS:
-        o.mode = "fixed"  # Not used: these arms have their own runner, without our guardrail or gate.
+        o.mode = "fixed"  # Not used: these arms have their own runner (evomdt/baselines/).
+        config.retrieval.enabled = config.retrieval.enabled and arm != "B1-L"
         for entry in config.llm_registry.values():
             entry.sdk_max_retries = 0  # Every HTTP request becomes a recorded attempt.
             entry.timeout = entry.timeout or 600.0
@@ -135,10 +139,14 @@ def load_cases(split: str, files: list[str] | None, mutants: str | None) -> list
 
 
 def stale_outcomes(out_dir: Path, config_hash: str) -> list[str]:
-    """Adaptive outcomes in this folder made with other settings. Resuming over them would mix two systems in one arm."""
+    """Outcomes in this folder made with other settings. Resuming over them would mix two systems in one arm."""
     stale = []
     for path in sorted(out_dir.glob("*.json")):
         payload = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(payload, dict) and payload.get("kind") in {"baseline", "single"}:
+            if payload.get("config_hash") != config_hash:  # "single" outputs predate the typed B1-L plan and have no hash.
+                stale.append(path.stem)
+            continue
         if not isinstance(payload, dict) or payload.get("kind") != "adaptive":
             continue
         audit = Path(payload.get("audit_path") or "")
@@ -216,7 +224,7 @@ async def run_arm(args) -> int:
         config.retrieval.enabled = config.retrieval.enabled and Path(config.retrieval.kb_dir, "atoms.jsonl").exists()
     else:
         factory = real_provider_factory(config)
-    stale = stale_outcomes(out_dir, config.config_hash()) if config.orchestration.mode == "adaptive" else []
+    stale = stale_outcomes(out_dir, config.config_hash()) if config.orchestration.mode == "adaptive" or arm in METHODS else []
     if stale:
         raise SystemExit(f"REFUSED: {len(stale)} result(s) in {out_dir} were made with other settings, e.g. {stale[:3]}. "
                          "Move that folder away, or choose a new folder with --out.")
@@ -228,7 +236,7 @@ async def run_arm(args) -> int:
 
         knowledge_base = KnowledgeBase(config.retrieval)
     fixed = EvoMDTSystem(config, provider_factory=factory, knowledge_base=knowledge_base) if config.orchestration.mode == "fixed" and arm not in METHODS else None
-    comparison = BaselineSystem(config, factory, knowledge_base) if arm in METHODS else None
+    comparison = BaselineSystem(config, factory, knowledge_base, state) if arm in METHODS else None
     adaptive = AdaptiveEvoMDT(config, provider_factory=factory, knowledge_base=knowledge_base) if config.orchestration.mode == "adaptive" else None
     gate = asyncio.Semaphore(args.concurrency)
     failures: dict[str, str] = {}
@@ -239,13 +247,7 @@ async def run_arm(args) -> int:
             meta = mutant_meta.get(case.case_id, {})
             try:
                 t0 = time.perf_counter()
-                if arm == "B1-L":
-                    from run_paper_eval import run_single
-
-                    client = factory(config.tier2_key).client
-                    payload = await run_single(case, config.llm_for(config.tier2_key).model_name, client)
-                    payload["kind"] = "single"
-                elif comparison is not None:
+                if comparison is not None:
                     payload = await comparison.run_case(case, arm)
                 elif fixed is not None:
                     result = await fixed.run_case(case, persist=False, state=state)

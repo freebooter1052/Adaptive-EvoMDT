@@ -63,6 +63,9 @@ class MockScenario:
     baseline_complexity: str = "intermediate"  # MDAgents triage answer.
     baseline_vote: str = "yes"  # MedAgents ballots.
     baseline_debate: bool = False  # Whether MDAgents experts ever write to each other.
+    baseline_escalate: str = "no"  # TAO: whether tiers ask to escalate.
+    baseline_accept: str = "yes"  # TAO: whether the higher tier accepts.
+    self_check_plan: list[dict] | None = None  # B1-S+: the plan after the self-check. None repeats the draft.
 
 
 def detect_role(messages: list[dict]) -> str:
@@ -212,13 +215,16 @@ class MockServer:
             plan = s.treatment_plan
             return {"final_answer": "Based on the case, " + "; ".join(a["action"] for a in plan)}
         if role == "baseline":  # evomdt.baselines: one reply that answers every step.
-            plan = [dict(a, rationale="mock", citations=self._cite(messages)) for a in s.treatment_plan]
+            checked = s.self_check_plan is not None and "Check your own plan once" in messages[-1]["content"]
+            plan = [dict(a, rationale="mock", citations=self._cite(messages)) for a in (s.self_check_plan if checked else s.treatment_plan)]
             experts = [{"role": f"Specialist {i}", "expertise": "mock"} for i in range(1, 4)]
             speaks = s.baseline_debate and self.calls_by_role["baseline"] % 7 == 0
             return {
                 "complexity": s.baseline_complexity, "experts": experts, "teams": [{"goal": f"Team {i}", "members": experts} for i in range(1, 4)],
                 "vote": s.baseline_vote, "messages": [{"to": 1, "message": "mock"}, {"to": 2, "message": "mock"}] if speaks else [],
                 **{k: f"mock {k}" for k in ("analysis", "report", "revisions", "answer", "request", "findings")},
+                "required_expertise": [{"expertise_type": f"Specialist {i}", "tier": 1} for i in range(1, 3)], "risk_level": "medium",
+                "escalate": s.baseline_escalate, "accept": s.baseline_accept, "recommendation": "mock", "message": "mock", "confidence": 0.8,
                 "summary": "mock", "final_answer": "Mock recommendation", "final_plan": plan, "decision_rationale": "mock", "final_confidence": 0.8,
             }
         if role == "coordinator":

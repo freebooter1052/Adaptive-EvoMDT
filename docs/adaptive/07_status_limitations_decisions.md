@@ -2,6 +2,20 @@
 
 As of 2026-11-08. Nothing here is an evaluation of Adaptive EvoMDT on real model output: no live adaptive run has been made, and no API quota was spent during implementation.
 
+## Update of 2026-12-29: modules 7-9
+
+All work was offline. The agent model was tried again on this date and still returns 404 for this account, so **no comparison system has run on a real model yet**.
+
+| Module | State | Still open |
+|---|---|---|
+| 7 Comparison systems | `evomdt/baselines/`, one file per system. New: `B1-S+`, `SCRA`, `TAO`; `B1-L` now returns a typed plan (D38-D41). All 11 arms ran through the runner on the 20 real development cases against the mock server without a failure; every arm except B2-L, which defers every case (below), returned a plan | The same 20 cases on a real model. Confirm the SCRA disagreement weights with the guide |
+| 8 Safety test set | 126 M1/control pairs, 109 M2, 38 M3; results per drug (D42) | All 399 rows of `mutations.csv` need a clinician. Decide on the eight stale rows first (below) |
+| 9 Statistics | Paired bootstrap, Wilcoxon and harmful drafts were already in place. Added: release share and over-blocking in every safety table, test row and harm figure | Judge files and live runs |
+
+**SCRA weights.** Replayed on 146 archived development and calibration cases, the released share is 49% with the default weights 0.3/0.5/0.2, 85% with equal weights, 73% with 0.5/0.3/0.2 and 29% with an unweighted sum (`results/adaptive/scra_policy_replay.json`). The choice therefore changes what the paper says about SCRA; fix it before any live run.
+
+**Eight stale mutants.** `build_mutations.py` now gives 391 records, not the stored 399. The stored suite predates fix D29 (2026-11-08). The baseline plan of `pmc-7886563-1` only named ABVD inside a multidisciplinary review; it did not give it. The code no longer counts that as treatment, so its two M1/control pairs, M2 and M3 disappear, as do M2 and M3 of `pmc-3654885-1`. The held-out rules do not change. The stored file was left as it is. Rebuild it and export the sheet again before the review starts (124 pairs, 107 M2, 36 M3), or have the eight rows rejected.
+
 ## Update of 2026-12-28: modules 1-6
 
 No live run was made. The agent model of the baseline and of Adaptive-L (`nvidia/nemotron-3-ultra-550b-a55b`) now returns 404 for this account, and the second judge (`mistralai/mistral-large-4-1t-a52b`) returns 410, end of life. The 49.7k baseline median was measured on that agent model, so a replacement means running the baseline again too.

@@ -28,16 +28,19 @@ Secondary (Holm-adjusted): H4 Safety-Reserved Budgeting keeps mandatory completi
 
 | Arm | Description |
 |---|---|
-| B1-L | Single call to the Tier 2 model; no agents, no retrieval |
+| B1-L | Single call to the Tier 2 model; no agents, no retrieval; typed plan schema |
 | B1-S | Strong single call: same model, the evidence all four specialists would retrieve, the typed plan schema, all roles and a self-check in one prompt |
+| B1-S+ | B1-S, then the deterministic safety rules and structured guardrail, then one self-check |
+| SCRA | The conference policy (ICSMDI 2027): team by complexity (0.30, 0.60), Safety in parallel, five-condition gate, one more agent per failure, on the original EvoMDT agents. Disagreement weights `[TO CONFIRM WITH THE GUIDE: 0.3 / 0.5 / 0.2]` |
 | MedAgents | External: Tang et al., Findings of ACL 2024. Re-implementation adapted to plan tasks |
 | MDAgents | External: Kim et al., NeurIPS 2024. Re-implementation adapted to plan tasks |
+| TAO | External: Tiered Agentic Oversight, Kim et al., 2025. Re-implementation adapted to plan tasks |
 | B3-L | Original five-agent parallel EvoMDT, legacy guardrail, original knowledge base (frozen reproduction) |
 | B3-L+ | B3-L with the corrected knowledge base and the compact Coordinator handoff |
 | B2-L | Fixed five-agent team in plan-aware order with structured safety and three barriers; gate on Safety only |
 | Adaptive-L | Proposed system: adaptive team, task DAG, Safety-Reserved Budgeting, structured safety, sufficiency-driven retrieval, four-condition gate, remediation; Tier 2 model only |
 
-The external methods end with the B1-S prompt plus their deliberation, so they share its evidence and output schema (`evomdt/baselines.py` lists every adaptation). Adaptive-L is compared with B1-S, MedAgents and MDAgents on quality, tokens and the mutant endpoints; these comparisons are secondary and reported with 95% intervals whatever their direction.
+The external methods end with the B1-S prompt plus their deliberation, so they share its evidence and output schema (`evomdt/baselines/` lists every adaptation). Every arm returns a list of plan actions. Adaptive-L is compared with B1-S, B1-S+, SCRA, MedAgents, MDAgents and TAO on quality, tokens and the mutant endpoints; these comparisons are secondary and reported with 95% intervals whatever their direction.
 
 Not run: a local-model cascade (no local model is planned), and the escalation and privacy ablations that depend on it.
 
@@ -81,6 +84,7 @@ Status shares (RELEASED / HUMAN_REVIEW / DEFERRED) per arm and per cancer; token
 * **Judge.** `minimaxai/minimax-m3.1-flash`, a different model family from the backbone, blind to arm; a second judge on a sample for agreement. Judge scores are LLM ratings, never described as physician assessments.
 * **Tokens.** H3 counts every case. A DEFERRED run is cheap because it stopped early, so H3 is repeated without those cases.
 * **Clustered mutants.** 126 pairs come from 75 source cases, so each McNemar test is repeated with one vote per case.
+* **Dominant drug.** Cyclophosphamide makes up 37 of the 126 pairs. Every safety endpoint is also reported per drug (descriptive), without cyclophosphamide (with the McNemar test), and as the mean of the per-drug rates.
 * **Failures.** A case that fails every attempt in an arm is reported, not dropped; sensitivity analysis excludes those cases from all arms.
 * **Synthetic data.** Mutants are reported separately from real cases.
 * **No tuning on test data.** Thresholds, τ, prompts and rules are not changed after the test split is opened. Any deviation is reported as such.

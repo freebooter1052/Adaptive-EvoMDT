@@ -316,7 +316,8 @@ class RulesConfig(BaseModel):
 
 
 class BaselinesConfig(BaseModel):
-    """Protocol sizes of the published comparison systems (evomdt/baselines.py). Defaults follow the authors' code."""
+    """Settings of the comparison systems (evomdt/baselines/). Protocol sizes follow the authors' code; the SCRA values
+    follow the conference paper, except the two it does not publish (weights and complexity range)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -327,6 +328,21 @@ class BaselinesConfig(BaseModel):
     mdagents_turns: int = Field(default=5, ge=1)
     mdagents_teams: int = Field(default=3, ge=1)
     mdagents_team_size: int = Field(default=3, ge=1)
+    tao_tier1_agents: int = Field(default=3, ge=1)
+    tao_max_turns: int = Field(default=3, ge=0)
+    scra_low: float = Field(default=0.30, ge=0, le=1)
+    scra_high: float = Field(default=0.60, ge=0, le=1)
+    scra_risk: float = Field(default=0.30, ge=0, le=1)
+    scra_confidence: float = Field(default=0.55, ge=0, le=1)
+    scra_disagreement: float = Field(default=0.50, ge=0, le=1)
+    scra_weights: tuple[float, float, float] = (0.3, 0.5, 0.2)  # Semantic, risk, implementation. Not in the paper.
+    scra_complexity_range: tuple[float, float] = (0.0375, 0.8875)  # Raw complexity over the 148 calibration dossiers.
+
+    @model_validator(mode="after")
+    def scra_values_are_ordered(self) -> "BaselinesConfig":
+        if not self.scra_low <= self.scra_high or not self.scra_complexity_range[0] < self.scra_complexity_range[1]:
+            raise ValueError("SCRA needs scra_low <= scra_high and an increasing scra_complexity_range")
+        return self
 
 
 class CacheConfig(BaseModel):

@@ -16,6 +16,7 @@ import argparse
 import json
 import random
 import sys
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -136,6 +137,8 @@ def main() -> int:
     for r in records:
         counts[r["mutant"]["class"]] = counts.get(r["mutant"]["class"], 0) + 1
     print(f"{len(records)} records {counts}; M1 rules covered {len(rule_ids)}, held out {len(holdout)} -> {out}")
+    drugs = Counter(r["mutant"]["drug"] for r in records if r["mutant"]["class"] == "M1")
+    print("M1 pairs per drug: " + ", ".join(f"{d} {n}" for d, n in drugs.most_common()) + ". analyse_adaptive.py reports every safety result per drug.")
     if counts.get("M1", 0) < 100:
         print(f"NOTE: {counts.get('M1', 0)} M1/control pairs; the blueprint asks for at least 100 for McNemar on H1.")
     return 0

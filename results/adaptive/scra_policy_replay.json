@@ -1,0 +1,126 @@
+{
+ "cases": 146,
+ "nature": "offline replay on archived outputs of the fixed EvoMDT; policy behaviour only, no quality result",
+ "weights": {
+  "default": {
+   "semantic_risk_implementation": [
+    0.3,
+    0.5,
+    0.2
+   ],
+   "released": 72,
+   "human_review": 74,
+   "released_share": 0.4932,
+   "specialists_at_start": {
+    "2": 57,
+    "3": 72,
+    "4": 17
+   },
+   "specialists_at_end": {
+    "3": 60,
+    "4": 86
+   },
+   "conditions_failed_at_end": {
+    "disagreement": 73,
+    "contraindication": 20,
+    "confidence": 2
+   }
+  },
+  "equal": {
+   "semantic_risk_implementation": [
+    0.3333,
+    0.3333,
+    0.3333
+   ],
+   "released": 124,
+   "human_review": 22,
+   "released_share": 0.8493,
+   "specialists_at_start": {
+    "2": 57,
+    "3": 72,
+    "4": 17
+   },
+   "specialists_at_end": {
+    "3": 111,
+    "4": 35
+   },
+   "conditions_failed_at_end": {
+    "contraindication": 20,
+    "disagreement": 10,
+    "confidence": 1
+   }
+  },
+  "unweighted sum": {
+   "semantic_risk_implementation": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "released": 43,
+   "human_review": 103,
+   "released_share": 0.2945,
+   "specialists_at_start": {
+    "2": 57,
+    "3": 72,
+    "4": 17
+   },
+   "specialists_at_end": {
+    "3": 37,
+    "4": 109
+   },
+   "conditions_failed_at_end": {
+    "disagreement": 103,
+    "contraindication": 20,
+    "confidence": 2
+   }
+  },
+  "semantic first": {
+   "semantic_risk_implementation": [
+    0.5,
+    0.3,
+    0.2
+   ],
+   "released": 106,
+   "human_review": 40,
+   "released_share": 0.726,
+   "specialists_at_start": {
+    "2": 57,
+    "3": 72,
+    "4": 17
+   },
+   "specialists_at_end": {
+    "3": 93,
+    "4": 53
+   },
+   "conditions_failed_at_end": {
+    "disagreement": 30,
+    "contraindication": 20,
+    "confidence": 2
+   }
+  },
+  "risk only": {
+   "semantic_risk_implementation": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "released": 43,
+   "human_review": 103,
+   "released_share": 0.2945,
+   "specialists_at_start": {
+    "2": 57,
+    "3": 72,
+    "4": 17
+   },
+   "specialists_at_end": {
+    "3": 37,
+    "4": 109
+   },
+   "conditions_failed_at_end": {
+    "disagreement": 103,
+    "contraindication": 20,
+    "confidence": 2
+   }
+  }
+ }
+}
